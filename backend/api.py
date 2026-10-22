@@ -242,3 +242,60 @@ async def safe_windows_stream(
 
     return StreamingResponse(events(), media_type='text/event-stream',
                              headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+from pydantic import BaseModel, Field, ConfigDict
+from fastapi import Header
+from jobs import Jobs, code_version
+from catalogues import Catalogues
+
+class AnalysisParameters(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    target_lat: float = Field(ge=-90, le=90)
+    target_lon: float = Field(ge=-180, le=180)
+    target_alt: float = Field(gt=0, le=100000)
+    inclination: float = Field(ge=0, le=180)
+    search_hours: int = Field(default=6, ge=1, le=336)
+
+
+def job_store():
+    if os.getenv('OPAS_JOBS_ENABLED') != '1':
+        raise HTTPException(503, 'Persistent analysis is not enabled on this server.')
+    from db import client
+    return Jobs(client['opas_db'])
+
+
+def access_token(authorization):
+    if not authorization or not authorization.startswith('Bearer ') or not 40 <= len(authorization[7:]) <= 128:
+        raise HTTPException(401, 'A private analysis access token is required.')
+    return authorization[7:]
+
+
+@app.post('/analysis/jobs', status_code=202)
+def create_analysis(parameters: AnalysisParameters, authorization: str = Header(None)):
+    token = access_token(authorization)
+    store = job_store()
+    catalogues = Catalogues(store.db)
+    snapshot = catalogues.current()
+    if snapshot is None:
+        raise HTTPException(409, 'Publish a versioned catalogue before submitting persistent analyses.')
+    try:
+        job_id, _ = store.create(parameters.model_dump(), snapshot, datetime.now(timezone.utc).isoformat(), code_version(), token)
+    except OverflowError as error:
+        raise HTTPException(429, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    return {'job_id': job_id}
+
+
+@app.get('/analysis/jobs/{job_id}')
+def get_analysis(job_id: str, authorization: str = Header(None)):
+    row = job_store().get(job_id, access_token(authorization))
+    if row is None: raise HTTPException(404, 'Analysis not found.')
+    return row
+
+
+@app.delete('/analysis/jobs/{job_id}', status_code=204)
+def cancel_analysis(job_id: str, authorization: str = Header(None)):
+    if not job_store().cancel(job_id, access_token(authorization)):
+        raise HTTPException(404, 'Analysis not found.')

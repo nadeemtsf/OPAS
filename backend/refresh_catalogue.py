@@ -101,6 +101,8 @@ def main():
     client = MongoClient(os.environ['MONGO_URI'], serverSelectionTimeoutMS=10000)
     failures = 0
     try:
+        if client['opas_db'].catalogue_state.find_one({'_id': 'active'}) is not None:
+            raise ValueError('Versioned catalogues are immutable. Publish a validated new import instead of modifying a snapshot.')
         with authenticate() as session:
             timescale = load.timescale()
             start = datetime.now(timezone.utc)

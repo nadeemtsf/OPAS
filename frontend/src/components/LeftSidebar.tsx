@@ -154,7 +154,7 @@ export function LeftSidebar(props: Props) {
               {props.findingWindows ? `Scanning ${props.searchHoursInput}h...` : "Find Safe Window"}
             </button>
           </div>
-          {props.findingWindows && (
+          {(props.findingWindows || (import.meta.env.VITE_PERSISTENT_JOBS === "1" && props.windowSearchError)) && (
             <button onClick={props.onCancelWindowSearch} className="text-xs text-gray-400 underline cursor-pointer">
               Cancel search
             </button>

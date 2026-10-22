@@ -7,6 +7,7 @@ import type { Threat, GlobePoint, TrajectoryPoint, SafeWindow, WindowDiagnostics
 import { API_BASE, EARTH_RADIUS_KM, PRESETS } from "./constants";
 import { generateReport } from "./utils/reportGenerator";
 import { launchTimeForRequest, utcLaunchTimeValue } from "./utils/launchTime";
+import { persistentAnalysis, cancelPersistentAnalysis, savedAnalysisParameters } from "./utils/persistentAnalysis";
 import { readWindowStream } from "./utils/windowSearch";
 import { http } from "./utils/http";
 import { useGlobeSize } from "./hooks/useGlobeSize";
@@ -17,11 +18,12 @@ import { RightSidebar } from "./components/RightSidebar";
 import { DebrisTooltip } from "./components/DebrisTooltip";
 
 export default function App() {
+  const [restored] = useState(() => import.meta.env.VITE_PERSISTENT_JOBS === "1" ? savedAnalysisParameters(API_BASE) : null);
   const [preset, setPreset] = useState(0);
-  const [targetLat, setTargetLat] = useState(28.573);
-  const [targetLon, setTargetLon] = useState(-80.649);
-  const [targetAlt, setTargetAlt] = useState(400);
-  const [inclination, setInclination] = useState(51.6);
+  const [targetLat, setTargetLat] = useState(restored?.target_lat ?? 28.573);
+  const [targetLon, setTargetLon] = useState(restored?.target_lon ?? -80.649);
+  const [targetAlt, setTargetAlt] = useState(restored?.target_alt ?? 400);
+  const [inclination, setInclination] = useState(restored?.inclination ?? 51.6);
   const [launchTime, setLaunchTime] = useState("");
   const [status, setStatus] = useState<"safe" | "danger" | null>(null);
   const [threats, setThreats] = useState<Threat[]>([]);
@@ -34,7 +36,7 @@ export default function App() {
   const [findingWindows, setFindingWindows] = useState(false);
   const [windowSearchDone, setWindowSearchDone] = useState(false);
   const [windowSearchHours, setWindowSearchHours] = useState<number | null>(null);
-  const [searchHoursInput, setSearchHoursInput] = useState(6);
+  const [searchHoursInput, setSearchHoursInput] = useState(restored?.search_hours ?? 6);
   const [windowElapsed, setWindowElapsed] = useState<number | null>(null);
   const [windowSearchError, setWindowSearchError] = useState<string | null>(null);
   const [windowDiagnostics, setWindowDiagnostics] = useState<WindowDiagnostics | null>(null);
@@ -207,15 +209,17 @@ export default function App() {
     console.info("[OPAS] Window search started", parameters);
     try {
       const query = new URLSearchParams(Object.entries(parameters).map(([key, value]) => [key, String(value)]));
-      const response = await fetch(`${API_BASE}/safe-windows/stream?${query}`, { signal: controller.signal });
       let lastPhase = "";
-      const data = await readWindowStream(response, progress => {
+      const progressHandler = (progress: WindowDiagnostics) => {
         setWindowDiagnostics(progress);
         if (progress.phase !== lastPhase || progress.phase === "complete") {
           console.info("[OPAS] Window search progress", progress);
           lastPhase = progress.phase;
         }
-      });
+      };
+      const data = import.meta.env.VITE_PERSISTENT_JOBS === "1"
+        ? await persistentAnalysis(API_BASE, parameters, controller.signal, progressHandler)
+        : await readWindowStream(await fetch(`${API_BASE}/safe-windows/stream?${query}`, { signal: controller.signal }), progressHandler);
       setSafeWindows(data.windows);
       setWindowDiagnostics(data.diagnostics);
       setWindowSearchHours(data.search_hours);
@@ -307,7 +311,12 @@ export default function App() {
           onCheckCollision={checkCollision}
           onFindSafeWindows={findSafeWindows}
           onApplyWindow={applyWindow}
-          onCancelWindowSearch={() => windowAbort.current?.abort()}
+          onCancelWindowSearch={() => {
+            if (import.meta.env.VITE_PERSISTENT_JOBS === "1") {
+              void cancelPersistentAnalysis(API_BASE).then(() => { windowAbort.current?.abort(); setWindowSearchError(null); })
+                .catch(error => setWindowSearchError(String(error)));
+            } else windowAbort.current?.abort();
+          }}
         />
 
         <div ref={containerRef} className="flex-1 flex items-center justify-center overflow-hidden min-w-0">

@@ -380,7 +380,8 @@ def _window_launch_obstructed(launch_dt):
 
 def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
                  start_dt, end_dt, proximity_km, launch_step_seconds=LAUNCH_STEP_SECONDS,
-                 workers=None, verification_step_seconds=None, progress=None, diagnostics=None):
+                 workers=None, verification_step_seconds=None, progress=None, diagnostics=None, age_epoch=None,
+                 checkpoints=None, save_checks=None):
     t_total = time.perf_counter()
     traj_lons = [wp["lon"] for wp in trajectory]
     lon_min, lon_max = min(traj_lons), max(traj_lons)
@@ -396,7 +397,8 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
         sat = get_sat(doc)
         if sat is not None:
             tle_count += 1
-            tle_age = tle_epoch_age_days(doc["tle_line1"])
+            tle_age = (tle_epoch_age_days(doc["tle_line1"], age_epoch) if age_epoch is not None
+                       else tle_epoch_age_days(doc["tle_line1"]))
             if tle_age is not None:
                 ages.append(tle_age)
             radius = screening_radius_km(proximity_km, tle_age)
@@ -435,18 +437,30 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
         diagnostics['workers'] = workers
     if progress:
         progress({'phase': 'orbital_data_ready', **(diagnostics or {})})
+    def cached_checks(points, compute):
+        cache = checkpoints if checkpoints is not None else {}
+        missing = [p for p in points if p.isoformat() not in cache]
+        if missing:
+            values = list(compute(missing))
+            if len(values) != len(missing):
+                raise WindowVerificationError('Incomplete checkpoint batch')
+            updates = {p.isoformat(): bool(v) for p, v in zip(missing, values)}
+            if save_checks:
+                save_checks(updates)
+            cache.update(updates)
+        return [cache[p.isoformat()] for p in points]
+
     if workers == 1:
-        windows = find_windows(is_obstructed, start_dt, end_dt, workers=1,
-                               **options)
+        windows = find_windows(is_obstructed, start_dt, end_dt, workers=1, **options,
+                               check_many=lambda points: cached_checks(points, lambda batch: map(is_obstructed, batch)))
     else:
         documents = [(doc, radius, sat is not None) for sat, doc, radius in scan_items]
-        # Spawn works on Windows too and avoids inheriting thread/BLAS state.
         with ProcessPoolExecutor(max_workers=workers, mp_context=get_context('spawn'),
                                  initializer=_prepare_window_worker,
                                  initargs=(documents, trajectory, target_alt, proximity_km)) as executor:
-            windows = find_windows(is_obstructed, start_dt, end_dt, workers=1,
-                                   **options,
-                                   check_many=lambda points: executor.map(_window_launch_obstructed, points))
+            windows = find_windows(is_obstructed, start_dt, end_dt, workers=1, **options,
+                                   check_many=lambda points: cached_checks(points,
+                                       lambda batch: executor.map(_window_launch_obstructed, batch)))
     log.info("safe-windows | TOTAL: %.2fs — returning %d windows",
              time.perf_counter() - t_total, len(windows))
     return windows

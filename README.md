@@ -210,3 +210,7 @@ Threat object fields (from `/alert`):
 ## License
 
 See [LICENSE](LICENSE).
+
+## Reproducible catalogue and analysis jobs
+
+See [publication, rollback, persistent jobs and validation](docs/REPRODUCIBLE_ANALYSIS.md). Persistent analysis is opt-in; it requires a dedicated worker and a versioned catalogue.

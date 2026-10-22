@@ -29,12 +29,12 @@ def generate_trajectory(launch_lat, launch_lon, alt_km, inc_deg, steps=600):
     return waypoints
 
 
-def tle_epoch_age_days(tle_line1):
+def tle_epoch_age_days(tle_line1, now=None):
     try:
         yr2 = int(tle_line1[18:20])
         day_frac = float(tle_line1[20:32])
         year = yr2 + (1900 if yr2 >= 57 else 2000)
         epoch = datetime(year, 1, 1, tzinfo=timezone.utc) + timedelta(days=day_frac - 1)
-        return (datetime.now(timezone.utc) - epoch).total_seconds() / 86400.0
+        return ((now or datetime.now(timezone.utc)) - epoch).total_seconds() / 86400.0
     except Exception:
         return None

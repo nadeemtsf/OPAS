@@ -9,7 +9,8 @@ load_dotenv()
 log = logging.getLogger("opas")
 
 client = MongoClient(os.getenv("MONGO_URI"))
-collection = client["opas_db"]["debris"]
+from catalogues import ActiveCatalogue
+collection = ActiveCatalogue(client["opas_db"])
 ts = load.timescale()
 
 try:

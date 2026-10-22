@@ -31,24 +31,10 @@ from skyfield.framelib import itrs
 from windows import find_windows, launch_grid
 
 
-def minimum_distances(positions, vehicle):
-    delta = positions - vehicle[None, :, :]
-    d2 = np.einsum('kij,kij->ki', delta, delta)
-    rows = np.arange(len(d2))
-    cols = d2.argmin(axis=1)
-    minimum = d2[rows, cols].copy()
-    interior = (cols > 0) & (cols < d2.shape[1]-1)
-    r, c = rows[interior], cols[interior]
-    a, b, z = d2[r, c-1], d2[r, c], d2[r, c+1]
-    curvature = a - 2*b + z
-    good = curvature > 1e-12
-    shift = np.zeros(len(r))
-    shift[good] = (a[good]-z[good])/(2*curvature[good])
-    good &= np.abs(shift) <= 1
-    refined = b.copy()
-    refined[good] -= (z[good]-a[good])**2/(8*curvature[good])
-    minimum[r] = np.maximum(refined, 0)
-    return np.sqrt(minimum)
+def minimum_distances(positions, vehicle, times=None):
+    """Refine local squared-distance minima using actual, possibly unequal times."""
+    from reference_minima import minimum_distances as evaluate
+    return evaluate(positions, vehicle, times)
 
 
 def save(path, report):
@@ -220,13 +206,13 @@ def main():
             for first_launch in range(0, len(launches), 32):
                 batch = slice(first_launch, first_launch+32)
                 positions = xyz[lower[batch]]*(1-fraction[batch]) + xyz[lower[batch]+1]*fraction[batch]
-                distances[batch] = minimum_distances(positions, vehicle)
+                distances[batch] = minimum_distances(positions, vehicle, flight)
             close = np.flatnonzero(distances <= radius+.02)
             for k in close:
                 exact = sat.at(scanner.ts.tt_jd(t0_tt+target_seconds[k]/86400)).frame_xyz(itrs).km.T
                 if not np.isfinite(exact).all():
                     raise ValueError('non-finite exact repropagation')
-                distances[k] = minimum_distances(exact[None, :, :], vehicle)[0]
+                distances[k] = minimum_distances(exact[None, :, :], vehicle, flight)[0]
             return distances, len(close)
         with ThreadPoolExecutor(max_workers=args.workers) as executor:
             results = executor.map(dense_check, zip(candidates, radii))
