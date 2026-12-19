@@ -8,16 +8,31 @@ load_dotenv()
 
 log = logging.getLogger("opas")
 
-client = MongoClient(os.getenv("MONGO_URI"))
-from catalogues import ActiveCatalogue
+MONGO_URI = os.getenv("MONGO_URI")
+_client_options = {}
+if MONGO_URI and "serverSelectionTimeoutMS" not in MONGO_URI:
+    # Fail a request within seconds when the database is unreachable instead of
+    # PyMongo's 30 s default, so the UI can report it promptly.
+    _client_options["serverSelectionTimeoutMS"] = 8_000
+
+# connect=False defers DNS/SRV resolution and server selection to the first
+# query. A missing or unreachable cluster then fails individual requests
+# (reported as HTTP 503) instead of crashing the process at import time.
+client = MongoClient(MONGO_URI, connect=False, **_client_options)
+from catalogues import ActiveCatalogue  # noqa: E402
 collection = ActiveCatalogue(client["opas_db"])
 ts = load.timescale()
 
-try:
-    debris_count = collection.estimated_document_count()
-    log.info("MongoDB connected — debris collection: ~%d documents", debris_count)
-except Exception as e:
-    log.warning("MongoDB connection check failed: %s", e)
+
+def check_connection():
+    """Log the active catalogue size; return it, or None when MongoDB is unavailable."""
+    try:
+        debris_count = collection.estimated_document_count()
+        log.info("MongoDB connected — debris collection: ~%d documents", debris_count)
+        return debris_count
+    except Exception as e:
+        log.warning("MongoDB connection check failed: %s", e)
+        return None
 
 _sat_cache = {}
 

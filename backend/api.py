@@ -6,14 +6,17 @@ import asyncio
 import hashlib
 import json
 from math import pi, sqrt
-from threading import Event
+from threading import Event, Thread
 from uuid import uuid4
 from datetime import datetime, timezone, timedelta
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from pymongo.errors import PyMongoError
 
-from db import collection, make_skyfield_time, ts
+from db import check_connection, collection, make_skyfield_time, ts
 from orbital import EARTH_R, generate_trajectory
 from proximity import HAS_NATIVE_MATH
 from scanner import full_check, scan_windows, safe_window_proximity_km, WindowVerificationError
@@ -25,7 +28,31 @@ logging.basicConfig(level=getattr(logging, os.getenv('OPAS_LOG_LEVEL', 'INFO').u
 logging.getLogger('pymongo').setLevel(logging.WARNING)
 log = logging.getLogger("opas")
 
-app = FastAPI(title="OPAS – Orbital Proximity Alert System")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # Report database reachability in the background so a slow or missing
+    # cluster never delays the server from accepting requests.
+    Thread(target=check_connection, name='mongo-startup-check', daemon=True).start()
+    yield
+
+
+app = FastAPI(
+    title="OPAS – Orbital Proximity Alert System",
+    description="Screens launch trajectories against the tracked-object catalogue and finds verified launch windows.",
+    lifespan=lifespan,
+)
+
+
+@app.exception_handler(PyMongoError)
+async def database_unavailable(request: Request, error: PyMongoError):
+    log.error('request=%s | database unavailable: %s',
+              getattr(request.state, 'request_id', '-'), error)
+    return JSONResponse(
+        status_code=503,
+        content={'detail': 'The debris catalogue database is unavailable. Please try again later.'},
+    )
 
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
 app.add_middleware(
@@ -61,6 +88,12 @@ async def request_logging(request: Request, call_next):
              'stream opened (completion follows in progress log)' if
              request.url.path.endswith('/stream') else 'completed', time.perf_counter()-started)
     return response
+
+
+@app.get("/health")
+def health():
+    """Liveness probe for the platform; deliberately does not touch MongoDB."""
+    return {"status": "ok", "native_math": HAS_NATIVE_MATH}
 
 
 @app.get("/debris")
