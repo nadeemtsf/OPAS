@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "opas-core"
+version = "0.1.0"
+description = "Parallel SGP4 screening kernels for OPAS"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[tool.maturin]
+module-name = "opas_core"
+features = ["pyo3/extension-module"]

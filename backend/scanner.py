@@ -320,12 +320,16 @@ def full_check(candidates, trajectory, target_lat, target_lon, target_alt, t,
     return threats
 
 
-def _prepare_window_worker(documents, trajectory, target_alt, proximity_km, active=None):
+def _prepare_window_worker(documents, trajectory, target_alt, proximity_km, active=None,
+                           rust_threads=None):
     """Build process-local Skyfield objects and the batch screen once per worker.
 
     Radii and the shell-filter result (`active`) are computed once in the parent.
+    `rust_threads` gives each worker an equal share of cores for the Rust core.
     """
     global _window_worker_state
+    if rust_threads:
+        os.environ['RAYON_NUM_THREADS'] = str(rust_threads)  # read on first Rust call
     items = [(get_sat(doc) if has_sat else None, doc, radius)
              for doc, radius, has_sat in documents]
     failed = any(has_sat and item[0] is None
@@ -437,7 +441,8 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
         documents = [(doc, radius, sat is not None) for sat, doc, radius in scan_items]
         with ProcessPoolExecutor(max_workers=workers, mp_context=get_context('spawn'),
                                  initializer=_prepare_window_worker,
-                                 initargs=(documents, trajectory, target_alt, proximity_km, active)) as executor:
+                                 initargs=(documents, trajectory, target_alt, proximity_km, active,
+                                           max(1, (os.cpu_count() or 1) // workers))) as executor:
             windows = find_windows(is_obstructed, start_dt, end_dt, workers=1, **options,
                                    check_many=lambda points: cached_checks(points,
                                        lambda batch: executor.map(_window_launch_obstructed, batch)))

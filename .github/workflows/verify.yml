@@ -20,11 +20,26 @@ jobs:
           python-version: '3.13'
       - run: pip install -r backend/requirements-dev.txt
       - run: python validation/run_focused_tests.py --output validation/results/ci_focused_tests.json
+      - name: Build the Rust screening core
+        run: pip install maturin && pip install ./backend/opas_core
+      - name: Focused tests with the Rust core
+        run: python validation/run_focused_tests.py --output validation/results/ci_focused_tests_rust.json
       - name: Native MongoDB publication and job recovery checks
         run: python -m unittest discover -s backend/tests -p test_persistence.py
         env:
           TEST_MONGO_URI: mongodb://localhost:27017
           MONGO_URI: mongodb://localhost:1/?serverSelectionTimeoutMS=1
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend/opas_core
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --release -- -D warnings
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 10

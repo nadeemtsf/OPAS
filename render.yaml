@@ -4,9 +4,9 @@ services:
     name: opas-backend
     env: python
     rootDir: backend
-    # Screening is vectorized with NumPy; the optional C++ extension in
-    # native/ is not needed at runtime.
-    buildCommand: pip install -r requirements.txt
+    # The Rust screening core is optional: if the build image has no Rust
+    # toolchain the backend uses the (slower) NumPy path with identical results.
+    buildCommand: pip install -r requirements.txt && (pip install ./opas_core || echo "Rust core not built - using NumPy path")
     startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:

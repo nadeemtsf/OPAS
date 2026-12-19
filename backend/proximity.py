@@ -7,13 +7,6 @@ WGS84_A = 6378.137
 WGS84_E2 = 0.00669437999014
 COMBINED_HBR_M = 10.0
 
-try:
-    import opas_math
-    HAS_NATIVE_MATH = True
-except Exception:
-    opas_math = None
-    HAS_NATIVE_MATH = False
-
 
 def geodetic_to_ecef(lat_deg, lon_deg, alt_km):
     lat = radians(lat_deg)

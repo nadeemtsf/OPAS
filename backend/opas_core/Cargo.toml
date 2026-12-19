@@ -1,0 +1,20 @@
+[package]
+name = "opas_core"
+version = "0.1.0"
+edition = "2021"
+description = "Parallel SGP4 screening kernels for OPAS (PyO3 extension)"
+publish = false
+
+[lib]
+name = "opas_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+sgp4 = "2"
+rayon = "1"
+numpy = "0.25"
+pyo3 = { version = "0.25", features = ["extension-module", "abi3-py310"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

@@ -25,8 +25,15 @@ def code_version():
         h.update(name.encode()); h.update((root/name).read_bytes())
     import sys, skyfield, numpy
     h.update(f'{sys.version}|{skyfield.__version__}|{numpy.__version__}'.encode())
-    for native in sorted(root.glob('opas_math*')):
-        if native.is_file(): h.update(native.read_bytes())
+    # The optional Rust core only rejects objects (decisions are made by the
+    # Python reference path), but record whether and which version ran.
+    try:
+        from importlib.metadata import version
+        h.update(f"opas_core={version('opas-core')}".encode())
+    except Exception:
+        h.update(b'opas_core=none')
+    for source in sorted((root/'opas_core').glob('src/*.rs')) + [root/'opas_core'/'Cargo.toml']:
+        if source.is_file(): h.update(source.read_bytes())
     return h.hexdigest()
 
 

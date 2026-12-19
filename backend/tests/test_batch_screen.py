@@ -13,12 +13,14 @@ from pathlib import Path
 import random
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 os.environ['MONGO_URI'] = 'mongodb://localhost:1/?serverSelectionTimeoutMS=1'
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import scanner
+import batch_screen
 from batch_screen import BatchScreen, broad_pass, shell_filter, teme_to_itrs_matrices, _sgp4_time
 from encounters import has_close_approach
 from orbital import generate_trajectory
@@ -84,9 +86,14 @@ def reference(items, launch, strict):
                                                       stop_after_first=True, strict=strict) > 0)
 
 
-def batched(items, launch, strict, active=None):
+# Every parity test runs on the NumPy engine and, when the extension is built,
+# on the Rust core too.
+ENGINES = [False] + ([True] if batch_screen.HAS_RUST_CORE else [])
+
+
+def batched(items, launch, strict, active=None, use_rust=False):
     t = scanner.ts.from_datetime(launch)
-    screen = BatchScreen(items, active, chunk_size=7)  # small chunks exercise chunk boundaries
+    screen = BatchScreen(items, active, chunk_size=7, use_rust=use_rust)  # small chunks: boundaries
     return outcome(lambda: scanner.first_threat_batched(screen, TRAJECTORY, 420, t, strict=strict))
 
 
@@ -116,8 +123,10 @@ class DecisionParityTests(unittest.TestCase):
             for hours in (0, 1.5, 4):
                 launch = LAUNCH + timedelta(hours=hours)
                 for strict in (False, True):
-                    with self.subTest(seed=seed, hours=hours, strict=strict):
-                        self.assertEqual(batched(items, launch, strict), reference(items, launch, strict))
+                    expected = reference(items, launch, strict)
+                    for rust in ENGINES:
+                        with self.subTest(seed=seed, hours=hours, strict=strict, rust=rust):
+                            self.assertEqual(batched(items, launch, strict, use_rust=rust), expected)
 
     def test_obstruction_and_failure_order_is_preserved(self):
         rng = random.Random(7)
@@ -131,9 +140,10 @@ class DecisionParityTests(unittest.TestCase):
         }
         for name, items in cases.items():
             for strict in (False, True):
-                with self.subTest(case=name, strict=strict):
-                    expected = reference(items, LAUNCH, strict)
-                    self.assertEqual(batched(items, LAUNCH, strict), expected)
+                expected = reference(items, LAUNCH, strict)
+                for rust in ENGINES:
+                    with self.subTest(case=name, strict=strict, rust=rust):
+                        self.assertEqual(batched(items, LAUNCH, strict, use_rust=rust), expected)
         self.assertTrue(reference(cases['blocker first'], LAUNCH, True) is True)
         self.assertIn('Orbital verification failed for object 99001',
                       reference(cases['failure first'], LAUNCH, True))
@@ -145,8 +155,10 @@ class DecisionParityTests(unittest.TestCase):
         no_propagator = (None, {**ok[1], 'norad_id': 40001}, 10.0)
         for items in ([ok, bad_radius], [ok, no_propagator]):
             for strict in (False, True):
-                with self.subTest(items=[i[2] for i in items], strict=strict):
-                    self.assertEqual(batched(items, LAUNCH, strict), reference(items, LAUNCH, strict))
+                for rust in ENGINES:
+                    with self.subTest(items=[i[2] for i in items], strict=strict, rust=rust):
+                        self.assertEqual(batched(items, LAUNCH, strict, use_rust=rust),
+                                         reference(items, LAUNCH, strict))
 
 
 class BroadPassTests(unittest.TestCase):
@@ -176,9 +188,11 @@ class ShellFilterTests(unittest.TestCase):
         items = [tle_item(50000, 420, rng), tle_item(50001, 700, rng), tle_item(50002, 300, rng),
                  failing_item(), static_item(0, 0, 900, norad=50003)]
         vehicle, t_samples, start, end = self.span()
-        keep, stats = shell_filter(items, vehicle, t_samples.tt, start, end, scanner.ts)
-        self.assertEqual(keep, [0, 3, 4])  # near-shell, failing and static objects stay
-        self.assertEqual(stats['shell_objects_skipped'], 2)
+        for rust in ENGINES:
+            with self.subTest(rust=rust), patch.object(batch_screen, 'HAS_RUST_CORE', rust):
+                keep, stats = shell_filter(items, vehicle, t_samples.tt, start, end, scanner.ts)
+                self.assertEqual(keep, [0, 3, 4])  # near-shell, failing and static objects stay
+                self.assertEqual(stats['shell_objects_skipped'], 2)
 
     def test_filtered_screen_decides_like_the_reference(self):
         for seed in range(4):
@@ -187,11 +201,41 @@ class ShellFilterTests(unittest.TestCase):
                      for i in range(30)]
             items.insert(rng.randrange(len(items)), on_path_waypoint(LAUNCH))
             vehicle, t_samples, start, end = self.span()
-            keep, _ = shell_filter(items, vehicle, t_samples.tt, start, end, scanner.ts)
-            for hours in (0, 2, 5):
-                launch = LAUNCH + timedelta(hours=hours)
-                with self.subTest(seed=seed, hours=hours):
-                    self.assertEqual(batched(items, launch, True, keep), reference(items, launch, True))
+            for rust in ENGINES:
+                with patch.object(batch_screen, 'HAS_RUST_CORE', rust):
+                    keep, _ = shell_filter(items, vehicle, t_samples.tt, start, end, scanner.ts)
+                for hours in (0, 2, 5):
+                    launch = LAUNCH + timedelta(hours=hours)
+                    with self.subTest(seed=seed, hours=hours, rust=rust):
+                        self.assertEqual(batched(items, launch, True, keep, use_rust=rust),
+                                         reference(items, launch, True))
+
+
+@unittest.skipUnless(batch_screen.HAS_RUST_CORE, 'opas_core (Rust) extension not built')
+class RustCoreTests(unittest.TestCase):
+    def test_rust_sgp4_agrees_with_vallado(self):
+        import opas_core
+        rng = random.Random(21)
+        items = [tle_item(70000 + i, rng.uniform(300, 1500), rng) for i in range(30)]
+        _, t_samples = scanner._flight_samples(TRAJECTORY, 420, scanner.ts.from_datetime(LAUNCH))
+        jd, fraction = _sgp4_time(t_samples)
+        _, vallado, _ = SatrecArray([sat.model for sat, _, _ in items]).sgp4(jd, fraction)
+        for (sat, doc, _), expected in zip(items, vallado):
+            rust = opas_core.propagate_teme(doc['tle_line1'], doc['tle_line2'], sat.model.jdsatepoch,
+                                            sat.model.jdsatepochF, np.asarray(jd, float),
+                                            np.asarray(fraction, float)).reshape(-1, 3)
+            self.assertLess(np.abs(rust - expected).max(), batch_screen.RUST_PREFILTER_MARGIN_KM / 100)
+
+    def test_decayed_objects_are_failures_not_clear(self):
+        import opas_core
+        sat, doc, _ = failing_item()
+        _, t_samples = scanner._flight_samples(TRAJECTORY, 420, scanner.ts.from_datetime(LAUNCH))
+        jd, fraction = _sgp4_time(t_samples)
+        flags = batch_screen.rust_propagators([(sat, doc, 10.0)]).screen(
+            np.array([0], dtype=np.int64), np.asarray(jd, float), np.asarray(fraction, float),
+            np.ascontiguousarray(teme_to_itrs_matrices(t_samples)), np.zeros((len(jd), 3)),
+            np.zeros(len(jd) - 1), np.array([10.0]), 0.001)
+        self.assertEqual(int(flags[0]), opas_core.FAILED)
 
 
 if __name__ == '__main__':

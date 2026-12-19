@@ -19,7 +19,7 @@ from pymongo.errors import PyMongoError
 
 from db import check_connection, collection, make_skyfield_time, ts
 from orbital import EARTH_R, generate_trajectory
-from proximity import HAS_NATIVE_MATH
+from batch_screen import HAS_RUST_CORE
 from scanner import full_check, scan_windows, safe_window_proximity_km, WindowVerificationError
 from diagnostics import SearchDiagnostics
 
@@ -68,7 +68,7 @@ app.add_middleware(
 )
 
 log.info("CORS origins: %s", ALLOWED_ORIGINS)
-log.info("Native C++ math (opas_math): %s", "ACTIVE" if HAS_NATIVE_MATH else "FALLBACK to Python")
+log.info("Rust screening core (opas_core): %s", "ACTIVE" if HAS_RUST_CORE else "not installed, using NumPy")
 log.info("Python %s | Workers: %d", sys.version.split()[0], os.cpu_count() or 4)
 log.info('Safe-window checks: post-ascent interval detector, 10s discovery refinement, '
          '5s final validation and endpoint/coverage/duration/horizon audits. '

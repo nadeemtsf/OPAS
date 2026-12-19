@@ -35,7 +35,22 @@ Launch decisions, and errors in strict mode, therefore match
 added is the shell filter's: an SGP4 error confined entirely between two shell
 samples 10 s apart, for an object far outside the vehicle's shell, would not be
 reported.
+
+Rust core (optional)
+   When the ``opas_core`` extension (backend/opas_core, PyO3 + rayon) is
+   installed, both layers run in Rust instead: one fused propagate-rotate-screen
+   pass per object, in parallel across cores, with no intermediate arrays. It
+   only replaces the *rejection* step. Its SGP4 (the ``sgp4`` crate, configured
+   for WGS72 and IAU sidereal time like Vallado's "improved" mode) agrees with
+   Vallado to within 6e-8 km for near-Earth and 4e-6 km for deep-space orbits on
+   the frozen 32,517-object catalogue, so its threshold is widened by
+   ``RUST_PREFILTER_MARGIN_KM`` (1 m). Objects it cannot propagate, or that come
+   within 50 km of the surface (Vallado's "decayed" error, which the crate does
+   not raise), are re-run through Vallado so the reference error is reported.
+   Set ``OPAS_DISABLE_RUST=1`` to force the NumPy path.
 """
+import os
+
 import numpy as np
 from sgp4.api import SatrecArray
 from skyfield.framelib import itrs
@@ -54,6 +69,24 @@ PREFILTER_MARGIN_KM = 1e-6
 SHELL_STEP_S = 10.0
 SHELL_CHUNK_SIZE = 256
 SHELL_MARGIN_KM = 1.0
+# Rust vs Vallado SGP4: <= 4e-6 km on the frozen catalogue; 1 m is ~250x that.
+RUST_PREFILTER_MARGIN_KM = 1e-3
+
+try:
+    if os.environ.get('OPAS_DISABLE_RUST') == '1':
+        raise ImportError('disabled by OPAS_DISABLE_RUST')
+    import opas_core
+except ImportError:
+    opas_core = None
+HAS_RUST_CORE = opas_core is not None
+
+
+def rust_propagators(items):
+    """opas_core.Propagators for (sat, doc, radius) items that have a propagator."""
+    return opas_core.Propagators(
+        [doc['tle_line1'] for _, doc, _ in items], [doc['tle_line2'] for _, doc, _ in items],
+        [float(sat.model.jdsatepoch) for sat, _, _ in items],
+        [float(sat.model.jdsatepochF) for sat, _, _ in items])
 
 
 class ScreeningFailure(Exception):
@@ -141,26 +174,36 @@ def shell_filter(scan_items, vehicle_ecef, flight_tt, span_start, span_end, time
     skipped = 0
     tle = [i for i, (sat, _, _) in enumerate(scan_items) if sat is not None]
     tle_set = set(tle)
-    for start in range(0, len(tle), SHELL_CHUNK_SIZE):
-        block = tle[start:start + SHELL_CHUNK_SIZE]
-        errors, teme, _ = SatrecArray([scan_items[i][0].model for i in block]).sgp4(jd, fraction)
-        radius = np.linalg.norm(teme, axis=2)
-        for row, index in enumerate(block):
-            screening = float(scan_items[index][2])
-            r = radius[row]
-            if (errors[row].any() or not np.isfinite(r).all() or not np.isfinite(screening)
-                    or screening <= 0):
-                keep.append(index)  # let the reference path report it
-                continue
-            pad = screening + pad_extra
-            if r.min() > vehicle_r.max() + pad or r.max() < vehicle_r.min() - pad:
-                skipped += 1
-            else:
-                keep.append(index)
+
+    def classify(index, r_min, r_max, ok):
+        nonlocal skipped
+        screening = float(scan_items[index][2])
+        if not ok or not np.isfinite(screening) or screening <= 0:
+            keep.append(index)  # let the reference path report it
+            return
+        pad = screening + pad_extra
+        if r_min > vehicle_r.max() + pad or r_max < vehicle_r.min() - pad:
+            skipped += 1
+        else:
+            keep.append(index)
+
+    if HAS_RUST_CORE and tle:
+        r_min, r_max, ok = rust_propagators([scan_items[i] for i in tle]).radius_bounds(
+            np.asarray(jd, dtype=float), np.asarray(fraction, dtype=float))
+        for row, index in enumerate(tle):
+            classify(index, r_min[row], r_max[row], bool(ok[row]))
+    else:
+        for start in range(0, len(tle), SHELL_CHUNK_SIZE):
+            block = tle[start:start + SHELL_CHUNK_SIZE]
+            errors, teme, _ = SatrecArray([scan_items[i][0].model for i in block]).sgp4(jd, fraction)
+            radius = np.linalg.norm(teme, axis=2)
+            for row, index in enumerate(block):
+                r = radius[row]
+                classify(index, r.min(), r.max(), not errors[row].any() and np.isfinite(r).all())
     # Static objects and objects without a propagator are never filtered.
     keep.extend(i for i in range(len(scan_items)) if i not in tle_set)
     keep.sort()
-    stats = {'shell_samples': count, 'shell_step_s': step_s, 'shell_pad_extra_km': round(pad_extra, 4),
+    stats = {'shell_engine': 'rust' if HAS_RUST_CORE else 'numpy', 'shell_samples': count, 'shell_step_s': step_s, 'shell_pad_extra_km': round(pad_extra, 4),
              'shell_objects_skipped': skipped, 'shell_objects_kept': len(keep)}
     return keep, stats
 
@@ -172,9 +215,22 @@ class BatchScreen:
     ``shell_filter``); reported indices always refer to ``scan_items``.
     """
 
-    def __init__(self, scan_items, active=None, chunk_size=CHUNK_SIZE):
+    def __init__(self, scan_items, active=None, chunk_size=CHUNK_SIZE, use_rust=None):
         self.items = scan_items
         order = list(range(len(scan_items))) if active is None else sorted(active)
+        self.use_rust = HAS_RUST_CORE if use_rust is None else (use_rust and HAS_RUST_CORE)
+        if self.use_rust:
+            self.order = np.array(order, dtype=int)
+            self.tle_rows = np.array([k for k, i in enumerate(order) if scan_items[i][0] is not None],
+                                     dtype=int)
+            self.static_rows = np.array(
+                [k for k, i in enumerate(order) if scan_items[i][0] is None
+                 and not (scan_items[i][1].get('tle_line1') or scan_items[i][1].get('tle_line2'))],
+                dtype=int)
+            self.radii = np.array([float(scan_items[i][2]) for i in order], dtype=float)
+            self.propagators = rust_propagators([scan_items[i] for i in self.order[self.tle_rows]])
+            self.chunks = []
+            return
         self.chunks = []
         for start in range(0, len(order), chunk_size):
             index = np.array(order[start:start + chunk_size], dtype=int)
@@ -197,6 +253,8 @@ class BatchScreen:
         Raises ``ScreeningFailure`` where the reference implementation would
         raise or, in non-strict mode, count a failed prediction as obstructed.
         """
+        if self.use_rust:
+            return self._first_obstruction_rust(t_samples, vehicle_ecef, strict)
         from proximity import geodetic_to_ecef  # local: avoids an import cycle
 
         rotation = teme_to_itrs_matrices(t_samples)
@@ -260,4 +318,57 @@ class BatchScreen:
                     raise ScreeningFailure(position, 'prediction', error) from error
                 if obstructed:
                     return position
+        return None
+
+    def _first_obstruction_rust(self, t_samples, vehicle_ecef, strict):
+        from proximity import geodetic_to_ecef  # local: avoids an import cycle
+
+        jd, fraction = _sgp4_time(t_samples)
+        sample_tt = t_samples.tt
+        flags = np.zeros(len(self.order), dtype=np.uint8)
+        if len(self.tle_rows):
+            flags[self.tle_rows] = self.propagators.screen(
+                np.arange(len(self.tle_rows), dtype=np.int64),
+                np.asarray(jd, dtype=float), np.asarray(fraction, dtype=float),
+                np.ascontiguousarray(teme_to_itrs_matrices(t_samples)),
+                np.ascontiguousarray(vehicle_ecef, dtype=float),
+                np.ascontiguousarray(interval_allowance_km(sample_tt)),
+                self.radii[self.tle_rows], RUST_PREFILTER_MARGIN_KM)
+        if len(self.static_rows):
+            fixed = np.array([geodetic_to_ecef(self.items[i][1]['location']['coordinates'][1],
+                                               self.items[i][1]['location']['coordinates'][0],
+                                               self.items[i][1]['altitude_km'])
+                              for i in self.order[self.static_rows]])
+            flagged = broad_pass(fixed[:, None, :] - vehicle_ecef[None], sample_tt, self.radii[self.static_rows])
+            flags[self.static_rows] = np.where(flagged, opas_core.NEEDS_EXACT, opas_core.CLEAR)
+
+        tle_rows, static_rows = set(self.tle_rows.tolist()), set(self.static_rows.tolist())
+        for k, position in enumerate(self.order):
+            position = int(position)
+            radius = self.radii[k]
+            if not np.isfinite(radius) or radius <= 0:
+                raise ScreeningFailure(position, 'radius')
+            if k not in tle_rows and k not in static_rows:
+                raise ScreeningFailure(position, 'propagator')
+            if flags[k] == opas_core.CLEAR:
+                continue
+            sat, doc, radius = self.items[position]
+            if sat is None:
+                coords = doc['location']['coordinates']
+                xyz = np.broadcast_to(geodetic_to_ecef(coords[1], coords[0], doc['altitude_km']),
+                                      vehicle_ecef.shape)
+            else:
+                # NEEDS_EXACT or FAILED: the reference propagator decides, and
+                # raises its own error if the prediction really fails.
+                try:
+                    xyz = satellite_positions(sat, t_samples)
+                except Exception as error:
+                    raise ScreeningFailure(position, 'prediction', error) from error
+            try:
+                obstructed = has_close_approach(sat, xyz, vehicle_ecef, sample_tt, radius,
+                                                t_samples.ts, strict=strict)
+            except ValueError as error:
+                raise ScreeningFailure(position, 'prediction', error) from error
+            if obstructed:
+                return position
         return None
