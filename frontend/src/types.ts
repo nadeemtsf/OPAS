@@ -30,7 +30,20 @@ export interface GlobePoint {
 export interface TrajectoryPoint {
   lat: number;
   lng: number;
+  /** Altitude as a fraction of Earth's radius (globe units). */
   alt: number;
+  /** Seconds after launch. */
+  t?: number;
+}
+
+/** A close approach highlighted on the globe during mission playback. */
+export interface ApproachRing {
+  norad_id: number;
+  lat: number;
+  lng: number;
+  alt: number;
+  /** 0..1, how close the playback clock is to the moment of closest approach. */
+  intensity: number;
 }
 
 export interface DebrisInstance {

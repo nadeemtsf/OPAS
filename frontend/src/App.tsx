@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useRef, useEffect } from "react";
+import { lazy, Suspense, useMemo, useState, useRef, useEffect } from "react";
 import axios from "axios";
 
 import type { FocusTarget, Threat, GlobePoint, TrajectoryPoint, SafeWindow, WindowDiagnostics } from "./types";
@@ -9,6 +9,10 @@ import { persistentAnalysis, cancelPersistentAnalysis, savedAnalysisParameters }
 import { readWindowStream } from "./utils/windowSearch";
 import { http } from "./utils/http";
 import { useDebrisCatalog } from "./hooks/useDebrisCatalog";
+import { useLivePositions } from "./hooks/useLivePositions";
+import { useMissionClock } from "./hooks/useMissionClock";
+import { approachRings, APPROACH_HIGHLIGHT_S, approachOffsetS, positionAt } from "./utils/trajectory";
+import { MissionTimeline } from "./components/MissionTimeline";
 import { launchPointLabel, threatLabel } from "./utils/labels";
 import { StatusBar } from "./components/StatusBar";
 import { LeftSidebar } from "./components/LeftSidebar";
@@ -55,6 +59,8 @@ export default function App() {
 
   function clearResults() {
     setTrajectory([]);
+    setCheckedLaunchIso(null);
+    clock.goLive();
     setCustomData([]);
     setStatus(null);
     setThreats([]);
@@ -68,6 +74,28 @@ export default function App() {
   }
 
   const catalog = useDebrisCatalog();
+  const [checkedLaunchIso, setCheckedLaunchIso] = useState<string | null>(null);
+  const durationS = trajectory.length ? trajectory[trajectory.length - 1].t ?? 0 : 0;
+  const clock = useMissionClock(checkedLaunchIso ? Date.parse(checkedLaunchIso) : null, durationS);
+  const live = useLivePositions(catalog.debris, clock.timeMs);
+  const missionOffset = clock.mode === "mission" ? clock.offsetS : null;
+  const vehicle = useMemo(
+    () => (missionOffset === null ? null : positionAt(trajectory, missionOffset)),
+    [trajectory, missionOffset],
+  );
+  const rings = useMemo(
+    () => approachRings(threats, trajectory, checkedLaunchIso, missionOffset),
+    [threats, trajectory, checkedLaunchIso, missionOffset],
+  );
+  const activeThreatIds = useMemo(() => {
+    if (missionOffset === null || !checkedLaunchIso) return new Set<number>();
+    return new Set(threats
+      .filter((t) => {
+        const offset = approachOffsetS(t, checkedLaunchIso);
+        return offset !== null && Math.abs(missionOffset - offset) < APPROACH_HIGHLIGHT_S / 2;
+      })
+      .map((t) => t.norad_id));
+  }, [threats, checkedLaunchIso, missionOffset]);
   const [focus, setFocus] = useState<FocusTarget | null>(null);
   const focusId = useRef(0);
 
@@ -149,10 +177,15 @@ export default function App() {
       setStatus(data.status);
       setThreats(data.threats);
       setCheckedCount(data.candidates_checked ?? null);
-      setTrajectory(data.trajectory ?? []);
+      const path: TrajectoryPoint[] = data.trajectory ?? [];
+      setTrajectory(path);
       setSelectedThreat(null);
       rebuildPoints(data.threats);
       flyTo(targetLat, targetLon, 2, 1000);
+      setCheckedLaunchIso(String(params.launch_time));
+      // Replay the first orbit: vehicle and every object propagated together.
+      if (path.length > 1 && path[path.length - 1].t !== undefined) clock.startMission();
+      else clock.goLive();
     } catch (err) {
       const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null;
       setCollisionError(typeof detail === "string" ? detail : "The collision check could not be completed. Check the request log.");
@@ -297,13 +330,50 @@ export default function App() {
               </div>
             }
           >
-            <GlobeView debris={catalog.debris} markers={customData} trajectory={trajectory} focus={focus} />
+            <GlobeView
+              debris={catalog.debris}
+              markers={customData}
+              trajectory={trajectory}
+              focus={focus}
+              live={live}
+              vehicle={vehicle}
+              rings={rings}
+              followVehicle={clock.mode === "mission" && clock.playing}
+            />
           </Suspense>
+          {checkedLaunchIso && durationS > 0 && (
+            <div className="absolute bottom-3 inset-x-3 z-10 md:max-w-2xl md:mx-auto">
+              <MissionTimeline
+                mode={clock.mode}
+                launchIso={checkedLaunchIso}
+                durationS={durationS}
+                offsetS={clock.offsetS}
+                playing={clock.playing}
+                speed={clock.speed}
+                threats={threats}
+                onSeek={clock.seek}
+                onJumpToApproach={(noradId, offsetS) => {
+                  clock.pause();
+                  clock.seek(Math.max(0, offsetS - 20));
+                  const threat = threats.find((t) => t.norad_id === noradId);
+                  if (threat?.approach_location) {
+                    flyTo(threat.approach_location.lat, threat.approach_location.lon, 1.2, 1200);
+                    setSelectedThreat(noradId);
+                  }
+                }}
+                onTogglePlay={clock.togglePlay}
+                onSpeedChange={clock.setSpeed}
+                onStartMission={clock.startMission}
+                onGoLive={clock.goLive}
+              />
+            </div>
+          )}
         </main>
 
         {threats.length > 0 && (
           <RightSidebar
             threats={threats}
+            activeThreatIds={activeThreatIds}
             selectedThreat={selectedThreat}
             onSelectThreat={setSelectedThreat}
             onFocusThreat={focusThreat}

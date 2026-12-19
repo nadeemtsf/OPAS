@@ -3,13 +3,15 @@ import { formatUtc } from "../utils/launchTime";
 
 interface Props {
   threats: Threat[];
+  /** Threats whose closest approach is happening at the current playback time. */
+  activeThreatIds?: Set<number>;
   selectedThreat: number | null;
   onSelectThreat: (noradId: number | null) => void;
   onFocusThreat: (t: Threat) => void;
   onGenerateReport: () => void;
 }
 
-export function RightSidebar({ threats, selectedThreat, onSelectThreat, onFocusThreat, onGenerateReport }: Props) {
+export function RightSidebar({ threats, activeThreatIds, selectedThreat, onSelectThreat, onFocusThreat, onGenerateReport }: Props) {
   return (
     <aside className="w-full md:w-80 shrink-0 border-t md:border-t-0 md:border-l border-gray-800 bg-gray-900/90 backdrop-blur-sm z-10 flex flex-col md:overflow-hidden">
       <div className="px-5 py-4 border-b border-gray-800 flex items-center justify-between">
@@ -39,7 +41,7 @@ export function RightSidebar({ threats, selectedThreat, onSelectThreat, onFocusT
             aria-expanded={selectedThreat === t.norad_id}
             className={`px-5 py-3 border-b border-gray-800/40 cursor-pointer transition ${
               selectedThreat === t.norad_id ? "bg-gray-800/70" : "hover:bg-gray-800/50"
-            }`}
+            } ${activeThreatIds?.has(t.norad_id) ? "shadow-[inset_3px_0_0_#f87171] bg-red-950/30" : ""}`}
           >
             <p className="text-xs font-medium text-white">{t.name}</p>
             <div className="flex items-center justify-between mt-1">

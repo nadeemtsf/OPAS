@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { GlobeMethods } from "react-globe.gl";
 import type { Debris, DebrisInstance, HoveredDebris } from "../types";
 import { EARTH_RADIUS_KM } from "../constants";
+import type { LivePositions } from "./useLivePositions";
 
 const DEBRIS_GEO = new THREE.SphereGeometry(0.5, 6, 6);
 const DEBRIS_MAT = new THREE.MeshBasicMaterial({
@@ -11,15 +12,23 @@ const DEBRIS_MAT = new THREE.MeshBasicMaterial({
   opacity: 0.7,
 });
 
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+
 /**
  * Render the debris catalog as a single InstancedMesh (one draw call for
  * tens of thousands of objects) and provide hover picking via raycasting.
+ *
+ * Initial positions come from the catalogue snapshot; when `live` positions
+ * arrive from the propagation worker the instance matrices are updated in
+ * place. Objects that fail to propagate (e.g. decayed) are hidden.
  */
 export function useGlobeDebris(
   globeRef: React.RefObject<GlobeMethods | undefined>,
   debris: Debris[],
+  live: LivePositions | null,
 ) {
   const instancedRef = useRef<THREE.InstancedMesh | null>(null);
+  const liveRef = useRef<LivePositions | null>(null);
   const [hoveredDebris, setHoveredDebris] = useState<HoveredDebris | null>(null);
 
   const instances = useMemo<DebrisInstance[]>(
@@ -67,6 +76,30 @@ export function useGlobeDebris(
   }, [debrisReady, instances, globeRef]);
 
   useEffect(() => {
+    liveRef.current = live;
+    const mesh = instancedRef.current;
+    const globe = globeRef.current;
+    if (!live || !mesh || !globe || live.positions.length !== mesh.count * 3) return;
+
+    const p = live.positions;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < mesh.count; i++) {
+      const lat = p[i * 3];
+      if (Number.isNaN(lat)) {
+        mesh.setMatrixAt(i, HIDDEN);
+        continue;
+      }
+      const coords = globe.getCoords(lat, p[i * 3 + 1], p[i * 3 + 2] / EARTH_RADIUS_KM);
+      dummy.position.set(coords.x, coords.y, coords.z);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    // Raycasting culls against the bounding sphere, which must follow the objects.
+    mesh.computeBoundingSphere();
+  }, [live, globeRef]);
+
+  useEffect(() => {
     if (!debrisReady || !globeRef.current) return;
 
     const globe = globeRef.current;
@@ -99,7 +132,11 @@ export function useGlobeDebris(
         const id = intersects[0].instanceId;
         const hit = instances[id];
         if (hit) {
-          setHoveredDebris({ x: lastEvent.clientX, y: lastEvent.clientY, data: hit });
+          const p = liveRef.current?.positions;
+          const data = p && !Number.isNaN(p[id * 3])
+            ? { ...hit, lat: p[id * 3], lng: p[id * 3 + 1], altitude_km: p[id * 3 + 2] }
+            : hit;
+          setHoveredDebris({ x: lastEvent.clientX, y: lastEvent.clientY, data });
           setAutoRotate(false);
           return;
         }
