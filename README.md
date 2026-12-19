@@ -1,27 +1,53 @@
-# OPAS - Orbital Proximity Alert System
+# OPAS: Orbital Proximity Alert System
 
-OPAS is a lightweight toolchain for assessing orbital collision risk for launch trajectories and scanning for safe launch windows. It combines a Python FastAPI backend (TLE ingestion, proximity checks, optional native math acceleration) with a React + Vite frontend that visualizes debris and trajectories on an interactive globe.
+[![Verification](https://github.com/nadeemtsf/OPAS/actions/workflows/verify.yml/badge.svg)](https://github.com/nadeemtsf/OPAS/actions/workflows/verify.yml)
+![Python](https://img.shields.io/badge/python-FastAPI%20%C2%B7%20Skyfield-3776AB?logo=python&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-React%2019%20%C2%B7%20Three.js-3178C6?logo=typescript&logoColor=white)
 
-## Contents
-- Features
-- Project layout
-- Quickstart (local)
-- Configuration
-- API reference
-- Data model
-- Native math extension
-- Deployment
-- Security
-- License
+**OPAS screens a planned launch against every tracked object in Earth orbit, flags close approaches along the first orbit, and searches ahead for verified launch windows.** You can then replay the flight on a 3D globe while the debris moves around the vehicle.
 
-## Features
-- FastAPI backend with `/debris`, `/alert`, and `/safe-windows` endpoints.
-- Ingestion pipeline that pulls recent Space-Track TLEs, computes subpoints with Skyfield, and stores GeoJSON points in MongoDB with a `2dsphere` index.
-- Collision checks that compute 3D ECEF distances, plus optional TLE age-based uncertainty and threat scoring.
-- Safe-window scanning with interval close-approach refinement between trajectory waypoints, altitude-dependent screening radii, 10-second candidate checks and a final 5-second launch validation pass.
-- Live request progress, correlated server/browser logs, downloadable verification details and endpoint/duration/coverage checks for returned windows.
-- React + Vite UI using `react-globe.gl` and Three.js, with interactive tooltips and report export.
-- Optional native `opas_math` extension (pybind11) for faster proximity checks.
+**[Live demo →](https://opas.onrender.com/)**
+<sub>The backend runs on a free tier that sleeps when idle; the first request can take up to a minute.</sub>
+
+<!-- Screenshot: save a capture of the live app as docs/screenshot.png and uncomment.
+![OPAS replaying a Cape Canaveral launch as it passes a debris object](docs/screenshot.png)
+-->
+
+## Highlights
+
+- **Real catalogue data.** Ingests the [Space-Track](https://www.space-track.org) GP catalogue, validates every record and publishes it as an immutable, checksummed catalogue version behind an atomic pointer, with rollback.
+- **Time-aware screening.** Each candidate object is propagated with SGP4 to the moment the vehicle reaches each point on its path; close approaches are refined between waypoints rather than only at samples.
+- **Verified launch windows.** Candidate windows are discovered at 10-second launch spacing, re-checked at 5-second spacing, and audited for clear endpoints, duration, horizon bounds and coverage before they are returned. Progress streams live to the browser.
+- **Live orbital motion and mission replay.** The browser propagates the whole catalogue in a Web Worker, so debris actually orbits. After a check, the first orbit replays with the vehicle, the debris at the same instants, and a pulse at every close approach.
+- **Independent accuracy audit.** A research study of the window search, with frozen fixtures and reproducible validation scripts ([below](#research-audit)).
+- **Engineered for failure.** Incomplete data produces an incomplete search, never a false "safe"; a missing database yields a clear HTTP 503 and UI message instead of a crash; every request carries an `X-Request-ID` for tracing.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    ST[(Space-Track<br/>GP catalogue)] -->|weekly GitHub Action| ING[ingest.py<br/>validate + SGP4]
+    ING -->|versioned snapshot,<br/>atomic pointer| DB[(MongoDB<br/>catalogue versions)]
+    DB --> API[FastAPI<br/>/alert · /safe-windows/stream<br/>/debris · /debris/elements]
+    API -->|JSON / SSE| UI[React + Three.js globe]
+    API -->|TLEs| WK[Web Worker<br/>satellite.js SGP4]
+    WK -->|positions| UI
+```
+
+| Layer     | Tech                                                                        |
+| --------- | --------------------------------------------------------------------------- |
+| Frontend  | React 19, TypeScript, Vite, Tailwind CSS, react-globe.gl / Three.js, satellite.js |
+| Backend   | FastAPI, Skyfield (SGP4), NumPy, PyMongo, multiprocessing                   |
+| Data      | MongoDB (versioned catalogue snapshots, 2dsphere index)                     |
+| Ops       | GitHub Actions (verification + scheduled refresh), Render                   |
+
+## How it works
+
+1. **Trajectory.** From the launch site, target altitude and inclination, OPAS builds a 600-step ground track for one circular orbit, including Earth's rotation, with a linear climb to orbit over the first ~600 seconds. Each waypoint has a time after launch.
+2. **Candidates.** MongoDB returns only objects in the relevant altitude band of the active catalogue version.
+3. **Screening.** Candidates are propagated to the waypoint times in vectorized Skyfield calls and compared in Earth-fixed coordinates; close approaches are refined between waypoints.
+4. **Scoring.** Approaches inside the screening radius are reported with miss distance, severity band, an estimated collision probability, and the time and place of closest approach.
+5. **Window search.** `/safe-windows` slides the launch time across the requested horizon (up to 14 days), finds clear spans, then verifies them as described in the [API reference](#api-reference).
 
 ## Research audit
 
@@ -35,68 +61,41 @@ The app now adds runtime diagnostics and 5-second checks of qualifying spans. Th
 
 Windows describe checked launch times in the post-ascent model. The current search uses an altitude filter of ±100 km and starts checking the flight at approximately 600 seconds. Accuracy between launch samples, ascent coverage and real-world propagation uncertainty require separate validation.
 
-## Project layout
-- backend/
-  - api.py: FastAPI app and endpoints.
-  - ingest.py: Space-Track ingestion and MongoDB loader.
-  - refresh_catalogue.py: validated refresh of named existing objects without deleting the catalogue.
-  - db.py: MongoDB connection and Skyfield helpers.
-  - orbital.py, proximity.py, scanner.py: orbital math and scanning logic.
-  - encounters.py, windows.py: interval encounter refinement and launch-window discovery.
-  - tests/: focused detector, window and HTTP integration tests.
-  - native/: pybind11 extension source and build config.
-- frontend/
-  - src/App.tsx and components: UI and globe visualization.
-  - src/hooks: globe sizing and debris rendering.
-  - src/utils/reportGenerator.ts: text report download.
-  - public/ and src/assets/: app icons and UI assets.
-- render.yaml: Render deployment config.
+## Methodology and limitations
 
-## Quickstart (local)
+OPAS is an educational and portfolio project, not an operational conjunction-assessment service. The main simplifications:
 
-Prerequisites
-- Python 3.10+ and pip
-- Node.js 22.12+ and npm
-- MongoDB Atlas connection string or local MongoDB instance
+- **Trajectory model.** Circular orbit, spherical-Earth ground track and a linear altitude ramp. Real ascent profiles, staging and orbit insertion are not modelled; windows describe checked launch times in the post-ascent model.
+- **Screening radius.** 10 km in LEO (below 2,000 km) and 50 km above for window searches, plus a margin of 0.5 km per day of TLE age (capped at 5 km).
+- **Collision probability.** A single isotropic σ that grows with TLE age (σ = 1 km + 2 km · age<sup>1.5</sup>, age in days) in the 2D short-encounter approximation Pc ≈ HBR² / 2σ² · exp(−d² / 2σ²) with a 10 m combined hard-body radius. Use it to rank threats, not as an absolute probability; real screening uses per-object covariance.
+- **Display positions.** The globe propagates TLEs in the browser with satellite.js; a unit test cross-checks it against the backend's Skyfield output for the same TLE (within 0.05° and 2 km).
 
-Backend
+## Getting started
+
+**Prerequisites:** Python 3.10+, Node.js 22.12+, a MongoDB instance (Atlas free tier works) and a free [Space-Track](https://www.space-track.org/auth/createAccount) account.
+
+### Backend
 
 ```bash
 cd backend
 python -m venv .venv
-.venv\Scripts\Activate
-pip install -r requirements.txt
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env               # fill in MONGO_URI and Space-Track credentials
+
+python ingest.py                   # validate and publish a catalogue version
+python -m uvicorn api:app --reload # http://localhost:8000/docs
 ```
 
-Create `backend/.env` (kept out of git):
-
-```
-MONGO_URI="mongodb+srv://<user>:<pass>@cluster.example/?retryWrites=true&w=majority"
-SPACE_TRACK_USER=<your_space-track-username>
-SPACE_TRACK_PASS=<your_space-track-password>
-```
-
-Ingest debris (this deletes and repopulates `opas_db.debris`):
-
-```bash
-python ingest.py
-```
-
-Run the API:
-
-```bash
-python -m uvicorn api:app --reload --host 0.0.0.0 --port 8000
-```
-
-Frontend
+### Frontend
 
 ```bash
 cd frontend
 npm install
-npm run dev
+npm run dev                        # http://localhost:5173
 ```
 
-Open the Vite dev URL (typically `http://localhost:5173`). The frontend calls the backend at `http://localhost:8000`.
+Set `VITE_API_URL` in `frontend/.env.local` if the API isn't on `http://localhost:8000`.
 
 If a window request fails because an object's orbital prediction is invalid,
 refresh that specific object from the backend directory, for example:
@@ -113,19 +112,29 @@ a collision-safety certificate. See [recovery instructions](validation/RUNTIME_C
 
 ## Configuration
 
-Backend env vars
-- `MONGO_URI` (required)
-- `SPACE_TRACK_USER`, `SPACE_TRACK_PASS` (required for ingestion)
-- `ALLOWED_ORIGINS` (optional, comma-separated; defaults to `http://localhost:5173`)
-- `OPAS_LOG_LEVEL` (optional, defaults to `INFO`; `DEBUG` also logs every safe-window launch classification)
+| Variable                               | Where    | Description |
+| -------------------------------------- | -------- | ----------- |
+| `MONGO_URI`                            | backend  | MongoDB connection string (required) |
+| `SPACE_TRACK_USER`, `SPACE_TRACK_PASS` | backend  | Space-Track credentials (ingestion only) |
+| `ALLOWED_ORIGINS`                      | backend  | Comma-separated CORS origins (default `http://localhost:5173`) |
+| `OPAS_LOG_LEVEL`                       | backend  | `INFO` by default; `DEBUG` also logs every launch classification |
+| `VITE_API_URL`                         | frontend | API base URL (default `http://localhost:8000`) |
+| `VITE_PERSISTENT_JOBS`                 | frontend | `1` to run window searches as resumable server-side jobs |
 
-Frontend env vars
-- `VITE_API_URL` (optional; defaults to `http://localhost:8000`)
+For the scheduled refresh, add `MONGO_URI`, `SPACE_TRACK_USER` and `SPACE_TRACK_PASS` as repository secrets. Catalogue versions are retained by design, so prune old ones periodically on a size-limited cluster.
 
 ## API reference
 
+Interactive docs are served at `/docs`. Every response carries an `X-Request-ID` header, and if MongoDB is unreachable, endpoints that need it return HTTP 503 with a `detail` message.
+
+GET `/health`
+- Liveness probe; does not touch the database.
+
 GET `/debris`
-- Returns `{ count, debris }` with TLE lines omitted in the response.
+- Returns `{ count, debris }`: the active catalogue's display positions, with TLE lines omitted.
+
+GET `/debris/elements`
+- Returns `{ count, elements }` with `[norad_id, tle_line1, tle_line2]` rows for client-side propagation. Large responses are gzip-compressed.
 
 GET `/alert`
 Query parameters:
@@ -137,8 +146,8 @@ Query parameters:
 Response fields:
 - `status`: `safe` or `danger`
 - `candidates_checked`
-- `threats`: list of threat objects (see Data model)
-- `trajectory`: optional list of waypoints with `{ lat, lng, alt }` where `alt` is normalized as `alt_km / EARTH_RADIUS_KM` for the globe
+- `threats`: list of threat objects (see [Data model](#data-model))
+- `trajectory`: optional list of waypoints `{ lat, lng, alt, t }`, where `alt` is `alt_km / EARTH_RADIUS_KM` (globe units) and `t` is seconds after launch
 - `launch_time`: resolved ISO timestamp
 
 GET `/safe-windows`
@@ -172,7 +181,7 @@ npm run build
 npm run lint
 ```
 
-The focused tests use frozen fixtures and mock database reads. HTTP tests exercise the production scanner with spawned workers. Frontend tests cover exact checked timestamps, UTC input in multiple timezones and manual edits.
+The focused tests use frozen fixtures and mock database reads. HTTP tests exercise the production scanner with spawned workers, and resilience tests cover a missing database. Frontend tests cover exact checked timestamps, UTC input and display in multiple time zones, HTML escaping, trajectory interpolation, and browser SGP4 against Skyfield. The [verification workflow](.github/workflows/verify.yml) runs all of this, plus MongoDB persistence checks, on every push.
 
 ## Data model
 
@@ -194,23 +203,48 @@ Threat object fields (from `/alert`):
 - Optional TLE-derived fields: `tle_age_days`, `collision_probability`, `threat_level`, `position_uncertainty_km`
 - Trajectory context: `approach_location`, `closest_approach_time`
 
+## Reproducible catalogue and analysis jobs
+
+See [publication, rollback, persistent jobs and validation](docs/REPRODUCIBLE_ANALYSIS.md). Persistent analysis is opt-in; it requires a dedicated worker and a versioned catalogue.
+
+## Project structure
+
+```
+backend/
+├── api.py                 FastAPI app, endpoints, request tracing, SSE streaming
+├── scanner.py             Trajectory screening and window search orchestration
+├── encounters.py          Interval close-approach refinement between waypoints
+├── windows.py             Launch-window discovery and verification audits
+├── prediction.py          Vectorized SGP4 positions with explicit failure reporting
+├── proximity.py           ECEF geometry, screening radius, Pc and severity
+├── orbital.py             Trajectory generation, TLE epoch parsing
+├── catalogues.py          Immutable catalogue versions and the active pointer
+├── jobs.py, job_worker.py Persistent, resumable analysis jobs
+├── ingest.py              Space-Track → validation → versioned publication
+├── refresh_catalogue.py   Targeted refresh of named objects
+├── native/                Optional C++17 / pybind11 helpers (see below)
+└── tests/                 Detector, window, API, persistence and resilience tests
+frontend/src/
+├── App.tsx                State and orchestration
+├── components/            Globe (lazy-loaded), sidebars, mission timeline, banners
+├── hooks/                 Catalogue loading, live positions, mission clock, rendering
+├── workers/               SGP4 propagation worker
+└── utils/                 HTTP client, UTC helpers, window streaming, trajectory math
+validation/                Research reproduction scripts, evidence and results
+```
+
 ## Native math extension
 
-`backend/native/opas_math.cpp` provides optional pybind11 helpers for fast 3D proximity checks. The backend falls back to pure Python if the module is not available.
+`backend/native/opas_math.cpp` contains pybind11 helpers for 3D proximity checks from an earlier version of the scanner. The current interval detector is vectorized with NumPy and does not call them; the module is only reported in the startup log if it's installed.
 
 ## Deployment
 
-`render.yaml` defines a Render web service for the backend and a static frontend build. The backend build step attempts to compile the native extension and falls back if it fails.
+`render.yaml` defines the backend web service (health check on `/health`) and the static frontend. Set `MONGO_URI` in the Render dashboard.
 
 ## Security
 
-- Do not commit secrets (`.env`, Space-Track credentials, or `MONGO_URI`).
-- Space-Track credentials are subject to Space-Track terms; avoid excessive polling.
+See [SECURITY.md](SECURITY.md). Never commit `.env` files; use the provided `.env.example` templates. Space-Track data is subject to the Space-Track user agreement; keep polling within its limits.
 
 ## License
 
 See [LICENSE](LICENSE).
-
-## Reproducible catalogue and analysis jobs
-
-See [publication, rollback, persistent jobs and validation](docs/REPRODUCIBLE_ANALYSIS.md). Persistent analysis is opt-in; it requires a dedicated worker and a versioned catalogue.
