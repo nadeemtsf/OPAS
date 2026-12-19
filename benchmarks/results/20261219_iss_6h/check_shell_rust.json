@@ -1,0 +1,74 @@
+{
+  "mode": "shell",
+  "preparation": {
+    "shell_engine": "rust",
+    "shell_samples": 2670,
+    "shell_step_s": 10.0,
+    "shell_pad_extra_km": 2.3563,
+    "shell_objects_skipped": 11328,
+    "shell_objects_kept": 669,
+    "shell_filter_seconds": 4.307
+  },
+  "snapshot_sha256": "c13469e0cee49549504c9de7e45388c926e32ebe5c3b3ec6ccb81855838b1fa8",
+  "candidates": 11997,
+  "setup_seconds": 0.36,
+  "clear_median_s": 0.0816,
+  "obstructed_median_s": 0.071,
+  "checks": [
+    {
+      "launch_time": "2026-09-21T09:13:54.811735+00:00",
+      "obstructed": false,
+      "seconds": 0.0832
+    },
+    {
+      "launch_time": "2026-09-21T09:58:54.811735+00:00",
+      "obstructed": false,
+      "seconds": 0.087
+    },
+    {
+      "launch_time": "2026-09-21T10:52:04.811735+00:00",
+      "obstructed": false,
+      "seconds": 0.0737
+    },
+    {
+      "launch_time": "2026-09-21T10:59:44.811735+00:00",
+      "obstructed": false,
+      "seconds": 0.0755
+    },
+    {
+      "launch_time": "2026-09-21T11:07:24.811735+00:00",
+      "obstructed": false,
+      "seconds": 0.0816
+    },
+    {
+      "launch_time": "2026-09-21T08:52:54.811735+00:00",
+      "obstructed": true,
+      "seconds": 0.0885
+    },
+    {
+      "launch_time": "2026-09-21T10:57:04.811735+00:00",
+      "obstructed": true,
+      "seconds": 0.0703
+    },
+    {
+      "launch_time": "2026-09-21T11:19:14.811735+00:00",
+      "obstructed": true,
+      "seconds": 0.071
+    },
+    {
+      "launch_time": "2026-09-21T12:25:54.811735+00:00",
+      "obstructed": true,
+      "seconds": 0.0843
+    },
+    {
+      "launch_time": "2026-09-21T12:40:24.811735+00:00",
+      "obstructed": true,
+      "seconds": 0.0705
+    }
+  ],
+  "environment": {
+    "python": "3.13.18",
+    "machine": "x86_64",
+    "cpu_count": 2
+  }
+}
