@@ -10,6 +10,7 @@ import numpy as np
 
 from skyfield.framelib import itrs
 
+from batch_screen import BatchScreen, ScreeningFailure, shell_filter
 from encounters import has_close_approach
 from prediction import satellite_positions
 from windows import LAUNCH_STEP_SECONDS, find_windows, WindowVerificationError
@@ -34,14 +35,9 @@ def _ecef_dist(ax, ay, az, bx, by, bz):
     return sqrt(dx * dx + dy * dy + dz * dz)
 
 
-def count_threats_fast(scan_items, trajectory, target_alt, t, proximity_km,
-                       stop_after_first=False, strict=False):
-    count = 0
+def _flight_samples(trajectory, target_alt, t):
+    """Post-ascent vehicle ECEF positions and their Skyfield times for launch `t`."""
     steps = len(trajectory) - 1
-    if steps < 1:
-        if strict:
-            raise WindowVerificationError('The flight trajectory has no intervals to verify.')
-        return 0
     r = EARTH_R + target_alt
     period_sec = 2 * pi * sqrt(r ** 3 / 398600.4418)
     step_sec = period_sec / steps
@@ -55,6 +51,23 @@ def count_threats_fast(scan_items, trajectory, target_alt, t, proximity_km,
     sample_ecef = np.asarray(sample_ecef)
     t_samples = ts.tt_jd([t.tt + period_sec * idx / (steps * 86400.0)
                           for idx in sample_indices])
+    return sample_ecef, t_samples
+
+
+def count_threats_fast(scan_items, trajectory, target_alt, t, proximity_km,
+                       stop_after_first=False, strict=False):
+    """Reference implementation: screen objects one at a time with Skyfield.
+
+    The window search uses ``first_threat_batched``, which makes identical
+    decisions; this version is kept for validation and the parity tests.
+    """
+    count = 0
+    steps = len(trajectory) - 1
+    if steps < 1:
+        if strict:
+            raise WindowVerificationError('The flight trajectory has no intervals to verify.')
+        return 0
+    sample_ecef, t_samples = _flight_samples(trajectory, target_alt, t)
 
     for item in scan_items:
         sat, doc = item[0], item[1]
@@ -99,6 +112,30 @@ def count_threats_fast(scan_items, trajectory, target_alt, t, proximity_km,
                 return count
 
     return count
+
+
+def first_threat_batched(screen, trajectory, target_alt, t, strict=False):
+    """True if any object in `screen` (a BatchScreen) obstructs the launch at `t`.
+
+    Same decision, and the same errors, as
+    ``count_threats_fast(..., stop_after_first=True) > 0`` on the same items.
+    """
+    if len(trajectory) < 2:
+        if strict:
+            raise WindowVerificationError('The flight trajectory has no intervals to verify.')
+        return False
+    sample_ecef, t_samples = _flight_samples(trajectory, target_alt, t)
+    try:
+        return screen.first_obstruction(t_samples, sample_ecef, strict) is not None
+    except ScreeningFailure as failure:
+        if failure.kind == 'radius':
+            raise WindowVerificationError('An object has an invalid screening radius.') from None
+        if not strict:
+            return True  # a failed or missing prediction cannot establish clearance
+        if failure.kind == 'propagator':
+            raise WindowVerificationError('An orbital propagator is unavailable.') from None
+        doc = screen.items[failure.index][1]
+        raise WindowVerificationError(_prediction_failure(doc, t, failure.error)) from failure.error
 
 
 def _prediction_failure(doc, launch_time, error):
@@ -283,22 +320,26 @@ def full_check(candidates, trajectory, target_lat, target_lon, target_alt, t,
     return threats
 
 
-def _prepare_window_worker(documents, trajectory, target_alt, proximity_km):
-    """Build process-local Skyfield objects once; pass frozen radii from parent."""
+def _prepare_window_worker(documents, trajectory, target_alt, proximity_km, active=None):
+    """Build process-local Skyfield objects and the batch screen once per worker.
+
+    Radii and the shell-filter result (`active`) are computed once in the parent.
+    """
     global _window_worker_state
     items = [(get_sat(doc) if has_sat else None, doc, radius)
              for doc, radius, has_sat in documents]
     failed = any(has_sat and item[0] is None
                  for item, (_, _, has_sat) in zip(items, documents))
-    _window_worker_state = items, trajectory, target_alt, proximity_km, failed
+    screen = None if failed else BatchScreen(items, active)
+    _window_worker_state = screen, trajectory, target_alt, proximity_km, failed
 
 
 def _window_launch_obstructed(launch_dt):
-    items, trajectory, alt, proximity, failed = _window_worker_state
+    screen, trajectory, alt, proximity, failed = _window_worker_state
     if failed:
         raise WindowVerificationError("The window search could not load an orbital object. Refresh the catalogue and retry.")
-    return count_threats_fast(items, trajectory, alt, ts.from_datetime(launch_dt),
-                             proximity, stop_after_first=True, strict=True) > 0
+    return first_threat_batched(screen, trajectory, alt, ts.from_datetime(launch_dt), strict=True)
+
 
 
 def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
@@ -347,10 +388,26 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
                            oldest_tle_age_days=round(max(ages), 3) if ages else None,
                            future_epoch_objects=sum(age < 0 for age in ages))
 
+    # Shell filter: once per search, drop objects whose geocentric radius never
+    # gets near the vehicle's during any flight in the horizon (see batch_screen).
+    active = None
+    if len(trajectory) >= 2 and scan_items:
+        t0 = time.perf_counter()
+        flight_ecef, flight_t = _flight_samples(trajectory, target_alt, ts.from_datetime(start_dt))
+        first_s = (flight_t.tt[0] - ts.from_datetime(start_dt).tt) * 86400.0
+        last_s = (flight_t.tt[-1] - ts.from_datetime(start_dt).tt) * 86400.0
+        span_start = ts.from_datetime(start_dt + timedelta(seconds=first_s - 60))
+        span_end = ts.from_datetime(end_dt + timedelta(seconds=last_s + 60))
+        active, shell_stats = shell_filter(scan_items, flight_ecef, flight_t.tt, span_start, span_end, ts)
+        shell_stats['shell_filter_seconds'] = round(time.perf_counter() - t0, 3)
+        log.info("safe-windows | shell filter: %.2fs — screening %d of %d objects",
+                 shell_stats['shell_filter_seconds'], shell_stats['shell_objects_kept'], len(scan_items))
+        if diagnostics is not None:
+            diagnostics.update(shell_stats)
+    screen = BatchScreen(scan_items, active)
+
     def is_obstructed(launch_dt):
-        t = ts.from_datetime(launch_dt)
-        return count_threats_fast(scan_items, trajectory, target_alt, t, proximity_km,
-                                  stop_after_first=True, strict=True) > 0
+        return first_threat_batched(screen, trajectory, target_alt, ts.from_datetime(launch_dt), strict=True)
 
     workers = min(os.cpu_count() or 4, 4) if workers is None else workers
     options = dict(launch_step_seconds=launch_step_seconds,
@@ -380,7 +437,7 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
         documents = [(doc, radius, sat is not None) for sat, doc, radius in scan_items]
         with ProcessPoolExecutor(max_workers=workers, mp_context=get_context('spawn'),
                                  initializer=_prepare_window_worker,
-                                 initargs=(documents, trajectory, target_alt, proximity_km)) as executor:
+                                 initargs=(documents, trajectory, target_alt, proximity_km, active)) as executor:
             windows = find_windows(is_obstructed, start_dt, end_dt, workers=1, **options,
                                    check_many=lambda points: cached_checks(points,
                                        lambda batch: executor.map(_window_launch_obstructed, batch)))

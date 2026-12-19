@@ -126,7 +126,7 @@ class DocumentedEncounterTests(unittest.TestCase):
     def test_scan_boundary_clamping_survives(self):
         start = datetime(2026, 9, 21, tzinfo=timezone.utc)
         end = start + timedelta(minutes=30)
-        with patch.object(scanner, 'count_threats_fast', return_value=0):
+        with patch.object(scanner, 'first_threat_batched', return_value=False):
             windows = scanner.scan_windows([], [{'lon': 0}], 0, 0, 420, start, end, 10,
                                            workers=1)
         self.assertEqual(windows, [{'start': start.isoformat(), 'end': end.isoformat(),
