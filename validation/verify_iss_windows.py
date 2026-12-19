@@ -118,7 +118,7 @@ def main():
               'scope': scope, 'launch_step_seconds': args.launch_step_s,
               'candidate_windows': windows, 'workers': args.workers, 'launches': launches}
     report['source_sha256'] = {name: hashlib.sha256(Path(name).read_bytes()).hexdigest()
-                               for name in ['backend/scanner.py', 'backend/encounters.py', 'backend/windows.py',
+                               for name in ['backend/scanner.py', 'backend/batch_screen.py', 'backend/encounters.py', 'backend/windows.py',
                                             'backend/orbital.py', 'validation/verify_iss_windows.py']}
     started = time.perf_counter()
     if args.phase == 'search':

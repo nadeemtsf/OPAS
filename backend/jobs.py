@@ -19,7 +19,7 @@ def code_version():
     from pathlib import Path
     root = Path(__file__).parent
     h = hashlib.sha256()
-    for name in ('scanner.py', 'windows.py', 'orbital.py', 'prediction.py',
+    for name in ('scanner.py', 'batch_screen.py', 'windows.py', 'orbital.py', 'prediction.py',
                  'encounters.py', 'proximity.py', 'requirements.txt', 'analysis.py', 'job_worker.py',
                  'jobs.py', 'db.py', 'catalogues.py'):
         h.update(name.encode()); h.update((root/name).read_bytes())
