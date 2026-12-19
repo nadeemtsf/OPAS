@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pymongo.errors import PyMongoError
 
@@ -55,6 +56,9 @@ async def database_unavailable(request: Request, error: PyMongoError):
     )
 
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
+# The catalogue responses are several MB of JSON. Starlette never compresses
+# text/event-stream, so the window-search progress stream is unaffected.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -101,6 +105,16 @@ def get_debris():
     docs = list(collection.find({}, {"_id": 0, "tle_line1": 0, "tle_line2": 0}))
     log.info('debris | loaded %d objects for display', len(docs))
     return {"count": len(docs), "debris": docs}
+
+
+@app.get("/debris/elements")
+def get_debris_elements():
+    """Two-line elements for client-side propagation, as [norad_id, line1, line2] rows."""
+    docs = collection.find({}, {"_id": 0, "norad_id": 1, "tle_line1": 1, "tle_line2": 1})
+    elements = [[d["norad_id"], d["tle_line1"], d["tle_line2"]]
+                for d in docs if d.get("tle_line1") and d.get("tle_line2")]
+    log.info('debris | served elements for %d objects', len(elements))
+    return {"count": len(elements), "elements": elements}
 
 
 @app.get("/alert")
@@ -153,9 +167,14 @@ def alert(
         "threats": threats,
     }
     if trajectory:
+        # Waypoints are evenly spaced in time over one orbital period; `t` is
+        # seconds after launch, matching the times the scanner propagates to.
+        steps = max(len(trajectory) - 1, 1)
+        period_s = 2 * pi * sqrt((EARTH_R + target_alt) ** 3 / 398600.4418)
         result["trajectory"] = [
-            {"lat": w["lat"], "lng": w["lon"], "alt": w["alt"] / EARTH_R}
-            for w in trajectory
+            {"lat": w["lat"], "lng": w["lon"], "alt": w["alt"] / EARTH_R,
+             "t": round(period_s * i / steps, 2)}
+            for i, w in enumerate(trajectory)
         ]
     result["launch_time"] = launch_time or launch_dt.isoformat()
     return result
