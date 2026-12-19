@@ -1,5 +1,6 @@
 import type { SafeWindow, WindowDiagnostics } from "../types";
 import { PRESETS } from "../constants";
+import { formatUtc, formatUtcTime } from "../utils/launchTime";
 
 interface Props {
   preset: number;
@@ -59,13 +60,13 @@ function downloadDiagnostics(props: Props) {
 
 export function LeftSidebar(props: Props) {
   return (
-    <div className="w-72 shrink-0 flex flex-col p-5 border-r border-gray-800 bg-gray-900/90 backdrop-blur-sm z-10 overflow-y-auto">
+    <aside className="w-full md:w-72 shrink-0 flex flex-col p-5 border-b md:border-b-0 md:border-r border-gray-800 bg-gray-900/90 backdrop-blur-sm z-10 md:overflow-y-auto">
       <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-4">
         Mission Parameters
       </h2>
 
-      <fieldset disabled={props.loading || props.findingWindows} className="space-y-3 disabled:opacity-60">
-        <div>
+      <fieldset disabled={props.loading || props.findingWindows} className="min-w-0 space-y-3 disabled:opacity-60">
+        <label className="block">
           <span className="text-xs text-gray-500">Mission Profile</span>
           <select
             value={props.preset}
@@ -76,47 +77,48 @@ export function LeftSidebar(props: Props) {
               <option key={i} value={i}>{p.label}</option>
             ))}
           </select>
-        </div>
+        </label>
 
         <div className="grid grid-cols-2 gap-2">
-          <div>
+          <label className="block">
             <span className="text-xs text-gray-500">Lat</span>
             <input type="number" step="0.01" value={props.targetLat}
               onChange={(e) => props.onLatChange(+e.target.value)}
               className={inputClass} />
-          </div>
-          <div>
+          </label>
+          <label className="block">
             <span className="text-xs text-gray-500">Lon</span>
             <input type="number" step="0.01" value={props.targetLon}
               onChange={(e) => props.onLonChange(+e.target.value)}
               className={inputClass} />
-          </div>
+          </label>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <div>
+          <label className="block">
             <span className="text-xs text-gray-500">Altitude (km)</span>
             <input type="number" step="1" value={props.targetAlt}
               onChange={(e) => props.onAltChange(+e.target.value)}
               className={inputClass} />
-          </div>
-          <div>
+          </label>
+          <label className="block">
             <span className="text-xs text-gray-500">Inclination (°)</span>
             <input type="number" step="0.1" value={props.inclination}
               onChange={(e) => props.onIncChange(+e.target.value)}
               className={inputClass} />
-          </div>
+          </label>
         </div>
 
-        <div>
+        <label className="block">
           <span className="text-xs text-gray-500">Launch Time (UTC)</span>
           <input type="datetime-local" step="0.001" value={props.launchTime}
             onChange={(e) => props.onLaunchTimeChange(e.target.value)}
             className={`${inputClass} [color-scheme:dark]`} />
-        </div>
+        </label>
       </fieldset>
 
       <button
+        type="button"
         onClick={props.onCheckCollision}
         disabled={props.loading || props.findingWindows}
         className="mt-5 w-full rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 py-2.5 text-sm font-semibold transition cursor-pointer"
@@ -147,6 +149,7 @@ export function LeftSidebar(props: Props) {
               <option value={336}>14 days</option>
             </select>
             <button
+              type="button"
               onClick={props.onFindSafeWindows}
               disabled={props.findingWindows || props.loading}
               className="flex-1 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-50 py-2 text-xs font-semibold transition cursor-pointer"
@@ -155,7 +158,7 @@ export function LeftSidebar(props: Props) {
             </button>
           </div>
           {(props.findingWindows || (import.meta.env.VITE_PERSISTENT_JOBS === "1" && props.windowSearchError)) && (
-            <button onClick={props.onCancelWindowSearch} className="text-xs text-gray-400 underline cursor-pointer">
+            <button type="button" onClick={props.onCancelWindowSearch} className="text-xs text-gray-400 underline cursor-pointer">
               Cancel search
             </button>
           )}
@@ -195,7 +198,7 @@ export function LeftSidebar(props: Props) {
                   <p>{props.windowDiagnostics.scope}</p>
                 </div>
               </details>
-              <button onClick={() => downloadDiagnostics(props)} className="text-blue-300 underline cursor-pointer">
+              <button type="button" onClick={() => downloadDiagnostics(props)} className="text-blue-300 underline cursor-pointer">
                 Download check details
               </button>
             </>
@@ -209,18 +212,18 @@ export function LeftSidebar(props: Props) {
             Checked Launch Windows {props.windowSearchHours && `(${props.windowSearchHours}h scan)`}
           </h3>
           <ul className="space-y-2">
-            {props.safeWindows.map((w, i) => (
+            {props.safeWindows.map((w) => (
               <li
-                key={i}
+                key={w.start}
                 className="rounded bg-green-900/30 border border-green-800/40"
               >
-                <button onClick={() => props.onApplyWindow(w.start)} disabled={props.loading || props.findingWindows}
+                <button type="button" onClick={() => props.onApplyWindow(w.start)} disabled={props.loading || props.findingWindows}
                   className="w-full text-left p-3 cursor-pointer hover:bg-green-900/50 disabled:opacity-50 transition">
                 <p className="text-xs text-green-400 font-medium">
-                  {new Date(w.start).toLocaleString()}
+                  {formatUtc(w.start)}
                 </p>
                 <p className="text-[10px] text-gray-400 mt-1">
-                  {w.duration_minutes} min · ends {new Date(w.end).toLocaleTimeString()}
+                  {w.duration_minutes} min · ends {formatUtcTime(w.end)}
                 </p>
                 <p className="text-[10px] text-green-400 mt-1">
                   {w.verification?.checked_launches} clear launch checks · max gap {w.verification?.max_launch_gap_seconds}s
@@ -248,6 +251,6 @@ export function LeftSidebar(props: Props) {
           </p>
         </div>
       )}
-    </div>
+    </aside>
   );
 }

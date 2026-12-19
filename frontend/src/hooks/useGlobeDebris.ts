@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { http } from "../utils/http";
 import type { GlobeMethods } from "react-globe.gl";
 import type { Debris, DebrisInstance, HoveredDebris } from "../types";
-import { API_BASE, EARTH_RADIUS_KM } from "../constants";
+import { EARTH_RADIUS_KM } from "../constants";
 
 const DEBRIS_GEO = new THREE.SphereGeometry(0.5, 6, 6);
 const DEBRIS_MAT = new THREE.MeshBasicMaterial({
@@ -12,25 +11,30 @@ const DEBRIS_MAT = new THREE.MeshBasicMaterial({
   opacity: 0.7,
 });
 
-export function useGlobeDebris(globeRef: React.RefObject<GlobeMethods | undefined>) {
-  const debrisRef = useRef<DebrisInstance[]>([]);
+/**
+ * Render the debris catalog as a single InstancedMesh (one draw call for
+ * tens of thousands of objects) and provide hover picking via raycasting.
+ */
+export function useGlobeDebris(
+  globeRef: React.RefObject<GlobeMethods | undefined>,
+  debris: Debris[],
+) {
   const instancedRef = useRef<THREE.InstancedMesh | null>(null);
-  const [debrisReady, setDebrisReady] = useState(false);
   const [hoveredDebris, setHoveredDebris] = useState<HoveredDebris | null>(null);
 
-  useEffect(() => {
-    http.get(`${API_BASE}/debris`).then(({ data }) => {
-      debrisRef.current = data.debris.map((d: Debris) => ({
+  const instances = useMemo<DebrisInstance[]>(
+    () =>
+      debris.map((d) => ({
         lat: d.location.coordinates[1],
         lng: d.location.coordinates[0],
         alt: d.altitude_km / EARTH_RADIUS_KM,
         name: d.name,
         norad_id: d.norad_id,
         altitude_km: d.altitude_km,
-      }));
-      setDebrisReady(true);
-    }).catch(error => console.error("[OPAS] Debris display could not load", error.message));
-  }, []);
+      })),
+    [debris],
+  );
+  const debrisReady = instances.length > 0;
 
   useEffect(() => {
     if (!debrisReady || !globeRef.current) return;
@@ -38,13 +42,7 @@ export function useGlobeDebris(globeRef: React.RefObject<GlobeMethods | undefine
     const globe = globeRef.current;
     const scene = globe.scene();
 
-    if (instancedRef.current) {
-      scene.remove(instancedRef.current);
-      instancedRef.current.dispose();
-    }
-
-    const pts = debrisRef.current;
-    if (pts.length === 0) return;
+    const pts = instances;
 
     const mesh = new THREE.InstancedMesh(DEBRIS_GEO, DEBRIS_MAT, pts.length);
     const dummy = new THREE.Object3D();
@@ -62,11 +60,11 @@ export function useGlobeDebris(globeRef: React.RefObject<GlobeMethods | undefine
     instancedRef.current = mesh;
 
     return () => {
-      if (instancedRef.current) {
-        scene.remove(instancedRef.current);
-      }
+      scene.remove(mesh);
+      mesh.dispose();
+      if (instancedRef.current === mesh) instancedRef.current = null;
     };
-  }, [debrisReady, globeRef]);
+  }, [debrisReady, instances, globeRef]);
 
   useEffect(() => {
     if (!debrisReady || !globeRef.current) return;
@@ -99,9 +97,9 @@ export function useGlobeDebris(globeRef: React.RefObject<GlobeMethods | undefine
 
       if (intersects.length > 0 && intersects[0].instanceId !== undefined) {
         const id = intersects[0].instanceId;
-        const debris = debrisRef.current[id];
-        if (debris) {
-          setHoveredDebris({ x: lastEvent.clientX, y: lastEvent.clientY, data: debris });
+        const hit = instances[id];
+        if (hit) {
+          setHoveredDebris({ x: lastEvent.clientX, y: lastEvent.clientY, data: hit });
           setAutoRotate(false);
           return;
         }
@@ -130,7 +128,7 @@ export function useGlobeDebris(globeRef: React.RefObject<GlobeMethods | undefine
       canvas.removeEventListener("mouseleave", onMouseLeave);
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [debrisReady, globeRef]);
+  }, [debrisReady, instances, globeRef]);
 
   useEffect(() => {
     function enable() {
@@ -145,5 +143,5 @@ export function useGlobeDebris(globeRef: React.RefObject<GlobeMethods | undefine
     return () => clearTimeout(timer);
   }, [globeRef]);
 
-  return { hoveredDebris, debrisReady };
+  return { hoveredDebris };
 }

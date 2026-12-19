@@ -24,3 +24,20 @@ http.interceptors.response.use(response => {
   });
   return Promise.reject(error);
 });
+
+/** Turn any request failure into a short, user-facing message. */
+export function describeError(err: unknown): string {
+  if (axios.isCancel(err)) return "Request cancelled.";
+  if (axios.isAxiosError(err)) {
+    if (err.code === "ECONNABORTED") {
+      return "The server took too long to respond. Please try again.";
+    }
+    if (!err.response) {
+      return "Can't reach the OPAS server. It may still be starting up. Try again in a minute.";
+    }
+    const detail = (err.response.data as { detail?: unknown } | undefined)?.detail;
+    if (typeof detail === "string") return detail;
+    return `Server error (${err.response.status}). Please try again.`;
+  }
+  return "Something went wrong. Please try again.";
+}

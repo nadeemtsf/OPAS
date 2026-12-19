@@ -1,21 +1,22 @@
-import { useState, useRef, useCallback, useMemo, useEffect } from "react";
+import { lazy, Suspense, useState, useRef, useEffect } from "react";
 import axios from "axios";
-import Globe, { type GlobeMethods } from "react-globe.gl";
-import * as THREE from "three";
 
-import type { Threat, GlobePoint, TrajectoryPoint, SafeWindow, WindowDiagnostics } from "./types";
+import type { FocusTarget, Threat, GlobePoint, TrajectoryPoint, SafeWindow, WindowDiagnostics } from "./types";
 import { API_BASE, EARTH_RADIUS_KM, PRESETS } from "./constants";
 import { generateReport } from "./utils/reportGenerator";
 import { launchTimeForRequest, utcLaunchTimeValue } from "./utils/launchTime";
 import { persistentAnalysis, cancelPersistentAnalysis, savedAnalysisParameters } from "./utils/persistentAnalysis";
 import { readWindowStream } from "./utils/windowSearch";
 import { http } from "./utils/http";
-import { useGlobeSize } from "./hooks/useGlobeSize";
-import { useGlobeDebris } from "./hooks/useGlobeDebris";
+import { useDebrisCatalog } from "./hooks/useDebrisCatalog";
+import { launchPointLabel, threatLabel } from "./utils/labels";
 import { StatusBar } from "./components/StatusBar";
 import { LeftSidebar } from "./components/LeftSidebar";
 import { RightSidebar } from "./components/RightSidebar";
-import { DebrisTooltip } from "./components/DebrisTooltip";
+import { ServerStatusBanner } from "./components/ServerStatusBanner";
+
+// Three.js + react-globe.gl are ~2 MB; load them after the UI shell renders.
+const GlobeView = lazy(() => import("./components/GlobeView"));
 
 export default function App() {
   const [restored] = useState(() => import.meta.env.VITE_PERSISTENT_JOBS === "1" ? savedAnalysisParameters(API_BASE) : null);
@@ -66,9 +67,14 @@ export default function App() {
     checkedWindowTime.current = null;
   }
 
-  const globeRef = useRef<GlobeMethods>(undefined);
-  const { containerRef, globeSize } = useGlobeSize();
-  const { hoveredDebris } = useGlobeDebris(globeRef);
+  const catalog = useDebrisCatalog();
+  const [focus, setFocus] = useState<FocusTarget | null>(null);
+  const focusId = useRef(0);
+
+  function flyTo(lat: number, lng: number, altitude: number, durationMs: number) {
+    focusId.current += 1;
+    setFocus({ id: focusId.current, lat, lng, altitude, durationMs });
+  }
 
   function applyPreset(index: number) {
     clearResults();
@@ -94,22 +100,14 @@ export default function App() {
     const pts: GlobePoint[] = [];
 
     for (const t of threatList) {
-      const threatLabel = `
-        <div style="background: rgba(15,23,42,0.95); color: white; padding: 8px 12px; border-radius: 6px; font-size: 11px; line-height: 1.6; border: 1px solid rgba(239,68,68,0.5); font-family: ui-monospace, monospace; white-space: nowrap;">
-          <div style="font-weight: 600; color: #fca5a5; margin-bottom: 4px;">⚠ ${t.name}</div>
-          <div style="color: #9ca3af;">NORAD ${t.norad_id}</div>
-          <div>Altitude: <span style="color: #fff;">${t.altitude_km.toFixed(1)} km</span></div>
-          <div>Miss distance: <span style="color: #fca5a5;">${t.distance_km.toFixed(1)} km</span></div>
-          ${t.severity ? `<div>Severity: <span style="color: ${t.severity === "CRITICAL" ? "#fca5a5" : t.severity === "HIGH" ? "#fdba74" : t.severity === "MODERATE" ? "#fde68a" : "#6ee7b7"};">${t.severity}</span></div>` : ""}
-        </div>
-      `;
+      const label = threatLabel(t);
 
       pts.push({
         lat: t.location.coordinates[1],
         lng: t.location.coordinates[0],
         alt: t.altitude_km / EARTH_RADIUS_KM,
         color: "#ef4444",
-        label: threatLabel,
+        label,
         radius: 0.6,
       });
 
@@ -118,7 +116,7 @@ export default function App() {
         lng: t.location.coordinates[0],
         alt: t.altitude_km / EARTH_RADIUS_KM,
         color: "#ef4444",
-        label: threatLabel,
+        label,
         radius: 2.0,
         opacity: 0.12,
       });
@@ -129,13 +127,7 @@ export default function App() {
       lng: targetLon,
       alt: targetAlt / EARTH_RADIUS_KM,
       color: "#10b981",
-      label: `
-        <div style="background: rgba(15,23,42,0.95); color: white; padding: 8px 12px; border-radius: 6px; font-size: 11px; line-height: 1.6; border: 1px solid rgba(16,185,129,0.5); font-family: ui-monospace, monospace; white-space: nowrap;">
-          <div style="font-weight: 600; color: #6ee7b7; margin-bottom: 4px;">▲ LAUNCH POINT</div>
-          <div>Position: <span style="color: #fff;">${targetLat.toFixed(2)}°, ${targetLon.toFixed(2)}°</span></div>
-          <div>Altitude: <span style="color: #fff;">${targetAlt} km</span></div>
-        </div>
-      `,
+      label: launchPointLabel(targetLat, targetLon, targetAlt),
       radius: 0.8,
     });
 
@@ -160,9 +152,7 @@ export default function App() {
       setTrajectory(data.trajectory ?? []);
       setSelectedThreat(null);
       rebuildPoints(data.threats);
-      if (globeRef.current) {
-        globeRef.current.pointOfView({ lat: targetLat, lng: targetLon, altitude: 2 }, 1000);
-      }
+      flyTo(targetLat, targetLon, 2, 1000);
     } catch (err) {
       const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null;
       setCollisionError(typeof detail === "string" ? detail : "The collision check could not be completed. Check the request log.");
@@ -184,12 +174,7 @@ export default function App() {
   }
 
   function focusThreat(t: Threat) {
-    if (globeRef.current) {
-      globeRef.current.pointOfView(
-        { lat: t.location.coordinates[1], lng: t.location.coordinates[0], altitude: 1 },
-        800,
-      );
-    }
+    flyTo(t.location.coordinates[1], t.location.coordinates[0], 1, 800);
   }
 
   async function findSafeWindows() {
@@ -250,36 +235,18 @@ export default function App() {
     generateReport({ status, threats, targetLat, targetLon, targetAlt, inclination, launchTime, checkedCount });
   }
 
-  const pathsData = useMemo(
-    () => (trajectory.length ? [{ points: trajectory }] : []),
-    [trajectory],
-  );
-
-  const customThreeObject = useCallback((d: object) => {
-    const pt = d as GlobePoint;
-    const geo = new THREE.SphereGeometry(pt.radius, 8, 8);
-    const mat = new THREE.MeshBasicMaterial({
-      color: pt.color,
-      transparent: true,
-      opacity: pt.opacity ?? 1,
-      depthWrite: (pt.opacity ?? 1) > 0.5,
-    });
-    return new THREE.Mesh(geo, mat);
-  }, []);
-
-  const customThreeObjectUpdate = useCallback((obj: THREE.Object3D, d: object) => {
-    const pt = d as GlobePoint;
-    Object.assign(obj.position, globeRef.current?.getCoords(pt.lat, pt.lng, pt.alt));
-  }, []);
-
-  const customLayerLabel = useCallback((d: object) => (d as GlobePoint).label, []);
-  const pathColor = useCallback(() => "#10b981", []);
 
   return (
-    <div className="flex flex-col h-screen bg-gray-950 text-gray-100 overflow-hidden">
-      <StatusBar status={status} threatCount={threats.length} checkedCount={checkedCount} />
+    <div className="flex flex-col min-h-screen md:h-screen bg-gray-950 text-gray-100 md:overflow-hidden">
+      <StatusBar
+        status={status}
+        threatCount={threats.length}
+        checkedCount={checkedCount}
+        serverStatus={catalog.status}
+        catalogSize={catalog.debris.length}
+      />
 
-      <div className="flex flex-1 min-h-0">
+      <div className="flex flex-col md:flex-row flex-1 min-h-0">
         <LeftSidebar
           preset={preset}
           targetLat={targetLat}
@@ -319,30 +286,20 @@ export default function App() {
           }}
         />
 
-        <div ref={containerRef} className="flex-1 flex items-center justify-center overflow-hidden min-w-0">
-          <Globe
-            ref={globeRef}
-            width={globeSize.w}
-            height={globeSize.h}
-            globeImageUrl="https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg"
-            backgroundColor="rgba(0,0,0,0)"
-            customLayerData={customData}
-            customThreeObject={customThreeObject}
-            customThreeObjectUpdate={customThreeObjectUpdate}
-            customLayerLabel={customLayerLabel}
-            pathsData={pathsData}
-            pathPoints="points"
-            pathPointLat="lat"
-            pathPointLng="lng"
-            pathPointAlt="alt"
-            pathColor={pathColor}
-            pathDashLength={0.05}
-            pathDashGap={0.008}
-            pathDashAnimateTime={15000}
-            pathStroke={2}
-            animateIn={true}
-          />
-        </div>
+        <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 overflow-hidden">
+          <div className="absolute top-3 inset-x-3 z-10 md:max-w-lg md:mx-auto">
+            <ServerStatusBanner status={catalog.status} error={catalog.error} onRetry={catalog.retry} />
+          </div>
+          <Suspense
+            fallback={
+              <div className="absolute inset-0 flex items-center justify-center text-xs text-gray-500">
+                Loading 3D globe…
+              </div>
+            }
+          >
+            <GlobeView debris={catalog.debris} markers={customData} trajectory={trajectory} focus={focus} />
+          </Suspense>
+        </main>
 
         {threats.length > 0 && (
           <RightSidebar
@@ -354,8 +311,6 @@ export default function App() {
           />
         )}
       </div>
-
-      {hoveredDebris && <DebrisTooltip hoveredDebris={hoveredDebris} />}
     </div>
   );
 }

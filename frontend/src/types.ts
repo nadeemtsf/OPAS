@@ -97,3 +97,12 @@ export interface WindowSearchResponse {
   windows: SafeWindow[];
   diagnostics: WindowDiagnostics;
 }
+
+/** A camera move request for the globe; `id` makes repeated moves to the same spot distinct. */
+export interface FocusTarget {
+  id: number;
+  lat: number;
+  lng: number;
+  altitude: number;
+  durationMs: number;
+}

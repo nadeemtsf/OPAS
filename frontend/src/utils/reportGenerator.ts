@@ -1,4 +1,5 @@
 import type { Threat } from "../types";
+import { launchTimeForRequest } from "./launchTime";
 
 interface ReportParams {
   status: "safe" | "danger" | null;
@@ -25,7 +26,7 @@ export function generateReport(params: ReportParams) {
     `Launch Site:      ${targetLat}°, ${targetLon}°`,
     `Target Altitude:  ${targetAlt} km`,
     `Inclination:      ${inclination}°`,
-    `Launch Time:      ${launchTime ? new Date(launchTime).toUTCString() : "Not specified"}`,
+    `Launch Time:      ${launchTime ? new Date(launchTimeForRequest(launchTime, null)).toUTCString() : "Not specified"}`,
     `Objects Checked:  ${checkedCount?.toLocaleString() ?? "N/A"}`,
     "",
     `COLLISION RISKS (${threats.length})`,
@@ -63,5 +64,6 @@ export function generateReport(params: ReportParams) {
   a.href = url;
   a.download = `opas-report-${new Date().toISOString().slice(0, 10)}.txt`;
   a.click();
-  URL.revokeObjectURL(url);
+  // Revoke on the next tick so the download has started in every browser.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
