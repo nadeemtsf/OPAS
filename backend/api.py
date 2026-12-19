@@ -93,7 +93,7 @@ async def request_logging(request: Request, call_next):
 @app.get("/health")
 def health():
     """Liveness probe for the platform; deliberately does not touch MongoDB."""
-    return {"status": "ok", "native_math": HAS_NATIVE_MATH}
+    return {"status": "ok"}
 
 
 @app.get("/debris")

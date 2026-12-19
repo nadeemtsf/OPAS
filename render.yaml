@@ -4,11 +4,16 @@ services:
     name: opas-backend
     env: python
     rootDir: backend
-    buildCommand: pip install -r requirements.txt && cd native && python setup.py build_ext --inplace && cp opas_math*.so .. || echo "Native math build skipped — using Python fallback"
+    # Screening is vectorized with NumPy; the optional C++ extension in
+    # native/ is not needed at runtime.
+    buildCommand: pip install -r requirements.txt
     startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
       - key: ALLOWED_ORIGINS
         value: https://opas.onrender.com
+      - key: MONGO_URI
+        sync: false
 
   # Frontend Static Site
   - type: static
