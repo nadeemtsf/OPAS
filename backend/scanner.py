@@ -27,88 +27,11 @@ def safe_window_proximity_km(alt_km):
     """10 km for LEO (alt < 2000 km), 50 km for higher orbits."""
     return 10.0 if alt_km < 2000 else 50.0
 
-SAFE_WINDOW_PROXIMITY_KM = 50  # legacy default, used by count_threats
 
 
 def _ecef_dist(ax, ay, az, bx, by, bz):
     dx, dy, dz = ax - bx, ay - by, az - bz
     return sqrt(dx * dx + dy * dy + dz * dz)
-
-
-def count_threats(candidates, trajectory, target_lat, target_lon, target_alt, t, proximity_km=200):
-    count = 0
-
-    traj_ecef = None
-    if trajectory:
-        traj_ecef = [geodetic_to_ecef(wp["lat"], wp["lon"], wp["alt"]) for wp in trajectory]
-
-    time_varying = trajectory is not None and t is not None and len(trajectory) > 1
-    if time_varying:
-        steps = len(trajectory) - 1
-        r = EARTH_R + target_alt
-        period_sec = 2 * pi * sqrt(r ** 3 / 398600.4418)
-        stride = max(1, steps // 24)
-        sample_indices = list(range(0, steps + 1, stride))
-        sample_ecef = [traj_ecef[idx] for idx in sample_indices]
-        t_samples = ts.tt_jd([t.tt + period_sec * idx / (steps * 86400.0)
-                              for idx in sample_indices])
-
-    target_ecef = geodetic_to_ecef(target_lat, target_lon, target_alt)
-
-    for doc in candidates:
-        has_tle = t is not None and doc.get("tle_line1")
-        tle_age = tle_epoch_age_days(doc["tle_line1"]) if doc.get("tle_line1") else None
-        radius = screening_radius_km(proximity_km, tle_age)
-
-        if time_varying and has_tle:
-            sat = get_sat(doc)
-            if sat is None:
-                continue
-            try:
-                xyz = sat.at(t_samples).frame_xyz(itrs).km
-            except Exception:
-                continue
-
-            threat_found = False
-            for i, (wx, wy, wz) in enumerate(sample_ecef):
-                if _ecef_dist(float(xyz[0][i]), float(xyz[1][i]), float(xyz[2][i]),
-                              wx, wy, wz) < radius:
-                    threat_found = True
-                    break
-            if threat_found:
-                count += 1
-
-        elif has_tle:
-            sat = get_sat(doc)
-            if sat is None:
-                continue
-            try:
-                xyz = sat.at(t).frame_xyz(itrs).km
-            except Exception:
-                continue
-            tx, ty, tz = target_ecef
-            if _ecef_dist(float(xyz[0]), float(xyz[1]), float(xyz[2]),
-                          tx, ty, tz) < radius:
-                count += 1
-
-        else:
-            coords = doc["location"]["coordinates"]
-            d_ecef = geodetic_to_ecef(coords[1], coords[0], doc["altitude_km"])
-            if traj_ecef:
-                min_dist = float("inf")
-                for wx, wy, wz in traj_ecef:
-                    d = _ecef_dist(d_ecef[0], d_ecef[1], d_ecef[2], wx, wy, wz)
-                    if d < min_dist:
-                        min_dist = d
-                    if min_dist < proximity_km * 0.25:
-                        break
-            else:
-                tx, ty, tz = target_ecef
-                min_dist = _ecef_dist(d_ecef[0], d_ecef[1], d_ecef[2], tx, ty, tz)
-            if min_dist < proximity_km:
-                count += 1
-
-    return count
 
 
 def count_threats_fast(scan_items, trajectory, target_alt, t, proximity_km,

@@ -1,7 +1,21 @@
+# Secrets
 .env
+.env.*
+!.env.example
+
+# Python
 __pycache__/
 *.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Node / Vite
 node_modules/
+dist/
+.vite/
 
 # Compiled native extensions
 *.pyd
@@ -9,6 +23,8 @@ node_modules/
 *.egg-info/
 backend/native/build/
 
-# IDE and Editor folders
+# IDE and editor folders
 .claude/
 .vscode/
+.idea/
+.DS_Store
