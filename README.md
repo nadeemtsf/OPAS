@@ -3,6 +3,7 @@
 [![Verification](https://github.com/nadeemtsf/OPAS/actions/workflows/verify.yml/badge.svg)](https://github.com/nadeemtsf/OPAS/actions/workflows/verify.yml)
 ![Python](https://img.shields.io/badge/python-FastAPI%20%C2%B7%20Skyfield-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-React%2019%20%C2%B7%20Three.js-3178C6?logo=typescript&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-PyO3%20%C2%B7%20rayon-000000?logo=rust&logoColor=white)
 
 **OPAS screens a planned launch against every tracked object in Earth orbit, flags close approaches along the first orbit, and searches ahead for verified launch windows.** You can then replay the flight on a 3D globe while the debris moves around the vehicle.
 
@@ -16,6 +17,7 @@
 ## Highlights
 
 - **Real catalogue data.** Ingests the [Space-Track](https://www.space-track.org) GP catalogue, validates every record and publishes it as an immutable, checksummed catalogue version behind an atomic pointer, with rollback.
+- **41× faster window search, identical results.** Profiling-led optimization cut the full 6-hour ISS search from 38.5 min to 56 s on the same machine: batched SGP4, a radial shell filter, and an optional Rust core (PyO3 + rayon). Every launch decision matches the audited run ([details](#performance)).
 - **Time-aware screening.** Each candidate object is propagated with SGP4 to the moment the vehicle reaches each point on its path; close approaches are refined between waypoints rather than only at samples.
 - **Verified launch windows.** Candidate windows are discovered at 10-second launch spacing, re-checked at 5-second spacing, and audited for clear endpoints, duration, horizon bounds and coverage before they are returned. Progress streams live to the browser.
 - **Live orbital motion and mission replay.** The browser propagates the whole catalogue in a Web Worker, so debris actually orbits. After a check, the first orbit replays with the vehicle, the debris at the same instants, and a pulse at every close approach.
@@ -38,6 +40,7 @@ flowchart LR
 | --------- | --------------------------------------------------------------------------- |
 | Frontend  | React 19, TypeScript, Vite, Tailwind CSS, react-globe.gl / Three.js, satellite.js |
 | Backend   | FastAPI, Skyfield (SGP4), NumPy, PyMongo, multiprocessing                   |
+| Native    | Rust (PyO3, rayon, `sgp4` crate), optional                                  |
 | Data      | MongoDB (versioned catalogue snapshots, 2dsphere index)                     |
 | Ops       | GitHub Actions (verification + scheduled refresh), Render                   |
 
@@ -61,6 +64,26 @@ The app now adds runtime diagnostics and 5-second checks of qualifying spans. Th
 
 Windows describe checked launch times in the post-ascent model. The current search uses an altitude filter of ±100 km and starts checking the flight at approximately 600 seconds. Accuracy between launch samples, ascent coverage and real-world propagation uncertainty require separate validation.
 
+## Performance
+
+The window search repeats one unit of work hundreds of times: screen every candidate object against one launch's flight. Benchmarked on the audit's frozen ISS scenario (11,997 candidates, 6-hour horizon), on one 2-vCPU machine:
+
+| Version | Clear launch check | Full 6-h search |
+| --- | ---: | ---: |
+| Reference: one object at a time through Skyfield | 6.73 s | 2,312.8 s |
+| Batched SGP4 + radial shell filter (NumPy) | 0.21 s | 108.6 s |
+| + Rust core (PyO3 + rayon) | **0.082 s** | **56.0 s** |
+
+All three full searches made the **same decision at all 691 launches** and returned the same windows as the audited 2026-10-06 run.
+
+How:
+1. **Profile first.** A third of each check was Skyfield rebuilding a TEME→ITRS rotation 11,997 times per instant, although it depends only on time.
+2. **Batch.** Propagate whole chunks with `SatrecArray` and rotate once per instant.
+3. **Filter.** A radial shell filter (the classic apogee/perigee filter, on propagated radii with every reference allowance added) skips the ~94% of objects that never reach the vehicle's altitude.
+4. **Rust.** A fused propagate-rotate-screen kernel runs in parallel without the GIL. Its SGP4 is configured for WGS72 to match Vallado and agrees to within 4×10⁻⁶ km on the whole catalogue.
+
+Each layer only *rejects* objects that cannot obstruct; anything flagged is decided by the unchanged reference code, and parity tests run every case on both engines. See [benchmarks/](benchmarks/README.md) for the profile, raw results and reproduction commands.
+
 ## Methodology and limitations
 
 OPAS is an educational and portfolio project, not an operational conjunction-assessment service. The main simplifications:
@@ -68,6 +91,7 @@ OPAS is an educational and portfolio project, not an operational conjunction-ass
 - **Trajectory model.** Circular orbit, spherical-Earth ground track and a linear altitude ramp. Real ascent profiles, staging and orbit insertion are not modelled; windows describe checked launch times in the post-ascent model.
 - **Screening radius.** 10 km in LEO (below 2,000 km) and 50 km above for window searches, plus a margin of 0.5 km per day of TLE age (capped at 5 km).
 - **Collision probability.** A single isotropic σ that grows with TLE age (σ = 1 km + 2 km · age<sup>1.5</sup>, age in days) in the 2D short-encounter approximation Pc ≈ HBR² / 2σ² · exp(−d² / 2σ²) with a 10 m combined hard-body radius. Use it to rank threats, not as an absolute probability; real screening uses per-object covariance.
+- **Shell filter.** Skips objects whose propagated geocentric radius, sampled every 10 s across the search, stays clear of the vehicle's by the screening radius plus the reference's interval allowance, chord sag, radial drift between samples (under the same acceleration ceiling the encounter refinement assumes) and a 1 km margin. Objects with any SGP4 error are always screened.
 - **Display positions.** The globe propagates TLEs in the browser with satellite.js; a unit test cross-checks it against the backend's Skyfield output for the same TLE (within 0.05° and 2 km).
 
 ## Getting started
@@ -85,6 +109,12 @@ cp .env.example .env               # fill in MONGO_URI and Space-Track credentia
 
 python ingest.py                   # validate and publish a catalogue version
 python -m uvicorn api:app --reload # http://localhost:8000/docs
+```
+
+Optional, for the ~2× faster Rust screening core (needs a [Rust toolchain](https://rustup.rs)):
+
+```bash
+pip install ./opas_core            # OPAS_DISABLE_RUST=1 forces the NumPy path
 ```
 
 ### Frontend
@@ -174,6 +204,7 @@ Every API response has an `X-Request-ID` header to match browser messages with s
 ```bash
 pip install -r backend/requirements-dev.txt
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python validation/run_focused_tests.py --output /tmp/opas-focused-tests.json
+pip install ./backend/opas_core    # then rerun the line above to test the Rust engine
 cd frontend
 npm ci
 npm test
@@ -181,7 +212,7 @@ npm run build
 npm run lint
 ```
 
-The focused tests use frozen fixtures and mock database reads. HTTP tests exercise the production scanner with spawned workers, and resilience tests cover a missing database. Frontend tests cover exact checked timestamps, UTC input and display in multiple time zones, HTML escaping, trajectory interpolation, and browser SGP4 against Skyfield. The [verification workflow](.github/workflows/verify.yml) runs all of this, plus MongoDB persistence checks, on every push.
+The focused tests use frozen fixtures and mock database reads. HTTP tests exercise the production scanner with spawned workers, resilience tests cover a missing database, and parity tests check that the batched screen (NumPy and Rust) decides exactly like the reference. Frontend tests cover exact checked timestamps, UTC input and display in multiple time zones, HTML escaping, trajectory interpolation, and browser SGP4 against Skyfield. The [verification workflow](.github/workflows/verify.yml) runs all of this, plus MongoDB persistence checks, on every push.
 
 ## Data model
 
@@ -213,6 +244,7 @@ See [publication, rollback, persistent jobs and validation](docs/REPRODUCIBLE_AN
 backend/
 ├── api.py                 FastAPI app, endpoints, request tracing, SSE streaming
 ├── scanner.py             Trajectory screening and window search orchestration
+├── batch_screen.py        Batched SGP4 screening and the radial shell filter
 ├── encounters.py          Interval close-approach refinement between waypoints
 ├── windows.py             Launch-window discovery and verification audits
 ├── prediction.py          Vectorized SGP4 positions with explicit failure reporting
@@ -222,7 +254,7 @@ backend/
 ├── jobs.py, job_worker.py Persistent, resumable analysis jobs
 ├── ingest.py              Space-Track → validation → versioned publication
 ├── refresh_catalogue.py   Targeted refresh of named objects
-├── native/                Optional C++17 / pybind11 helpers (see below)
+├── opas_core/             Optional Rust screening core (PyO3 + rayon)
 └── tests/                 Detector, window, API, persistence and resilience tests
 frontend/src/
 ├── App.tsx                State and orchestration
@@ -231,15 +263,21 @@ frontend/src/
 ├── workers/               SGP4 propagation worker
 └── utils/                 HTTP client, UTC helpers, window streaming, trajectory math
 validation/                Research reproduction scripts, evidence and results
+benchmarks/                Launch-check benchmark, profile and recorded results
 ```
 
-## Native math extension
+## Rust screening core
 
-`backend/native/opas_math.cpp` contains pybind11 helpers for 3D proximity checks from an earlier version of the scanner. The current interval detector is vectorized with NumPy and does not call them; the module is only reported in the startup log if it's installed.
+`backend/opas_core` is an optional PyO3 extension (built with maturin) used by `batch_screen.py` when installed. It provides two kernels, both parallel with rayon and running without the GIL:
+
+- `radius_bounds`: each object's minimum and maximum geocentric radius over the search span, for the shell filter
+- `screen`: a fused propagate → rotate TEME→ITRS → point and interval test per object, for each launch
+
+Propagation uses the [`sgp4`](https://crates.io/crates/sgp4) crate, configured explicitly for the WGS72 geopotential and IAU sidereal time (its default is WGS84) to match the Vallado "improved" mode Skyfield uses. The crate doesn't report Vallado's "decayed" error, so samples within 50 km of the surface are flagged and re-run through Vallado. The kernels only reject objects: everything they flag is decided by the Python reference path. The Rust core replaced an earlier C++/pybind11 extension that the current scanner no longer called.
 
 ## Deployment
 
-`render.yaml` defines the backend web service (health check on `/health`) and the static frontend. Set `MONGO_URI` in the Render dashboard.
+`render.yaml` defines the backend web service (health check on `/health`) and the static frontend. The backend build compiles the Rust core when a toolchain is available and otherwise uses the NumPy path, with identical results. Set `MONGO_URI` in the Render dashboard.
 
 ## Security
 
