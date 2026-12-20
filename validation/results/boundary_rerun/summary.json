@@ -1,0 +1,46 @@
+{
+  "status": "complete",
+  "source_commit": "55918a38c3e37a437be16fee69bec1cdfa5b7eff",
+  "research_commit": "8fef312648e542060256b94fef2cbce49be4e161",
+  "python": "3.13.14",
+  "workers": 4,
+  "presets": {
+    "iss": {
+      "launches": 4321,
+      "clear": 3473,
+      "obstructed": 848,
+      "dense_pairs": 1034471,
+      "pairs_refined_differently": 194,
+      "pair_classification_changes": [],
+      "launches_changed_by_time_aware_refinement": [],
+      "launches_changed_from_archived_reference": [],
+      "equal_spacing_launches_changed_from_archived_reference": []
+    },
+    "starlink": {
+      "launches": 4321,
+      "clear": 2876,
+      "obstructed": 1445,
+      "dense_pairs": 1216188,
+      "pairs_refined_differently": 179,
+      "pair_classification_changes": [],
+      "launches_changed_by_time_aware_refinement": [],
+      "launches_changed_from_archived_reference": [],
+      "equal_spacing_launches_changed_from_archived_reference": []
+    },
+    "sso": {
+      "launches": 4321,
+      "clear": 2309,
+      "obstructed": 2012,
+      "dense_pairs": 664404,
+      "pairs_refined_differently": 141,
+      "pair_classification_changes": [],
+      "launches_changed_by_time_aware_refinement": [],
+      "launches_changed_from_archived_reference": [],
+      "equal_spacing_launches_changed_from_archived_reference": []
+    }
+  },
+  "numpy": "2.4.4",
+  "skyfield": "1.54",
+  "sgp4": "2.25",
+  "production_comparison_successful": true
+}

@@ -1,0 +1,42 @@
+
+> frontend@0.0.0 test
+> node --test tests/*.test.mjs
+
+✔ checked window keeps its exact timestamp in UTC (1.7922ms)
+✔ manually entered time is interpreted as UTC in UTC (0.2893ms)
+✔ checked window keeps its exact timestamp in Asia/Jerusalem (0.319ms)
+✔ manually entered time is interpreted as UTC in Asia/Jerusalem (0.1974ms)
+✔ checked window keeps its exact timestamp in America/New_York (0.2385ms)
+✔ manually entered time is interpreted as UTC in America/New_York (0.1632ms)
+✔ a manual edit replaces the previously selected window timestamp (0.1591ms)
+✔ a selected offset timestamp displays UTC without changing the checked instant (0.1462ms)
+✔ invalid time input cannot become a collision-check timestamp (0.4922ms)
+✔ submission keeps a private capability, validates completion and clears the saved job (28.2983ms)
+✔ a network-lost submission retries with the same capability (1.8672ms)
+✔ reload recovery polls the existing job instead of creating another (0.818ms)
+✔ unverified results never become selectable and remain available for diagnosis (1.0079ms)
+✔ cancellation failure retains the recovery token until server confirmation (0.9146ms)
+✔ fragmented SSE progress, heartbeat and final verified result are parsed (31.8785ms)
+✔ error event is incomplete, never a successful empty result (0.9481ms)
+✔ a truncated stream cannot accept partial verification (0.5502ms)
+✔ a backend without a progress endpoint cannot silently supply unchecked windows (0.747ms)
+✔ non-success HTTP errors retain the server's explanation (1.4158ms)
+✔ client rejects missing coverage report (0.2959ms)
+✔ client rejects incomplete search (0.1306ms)
+✔ client rejects inconsistent sample counts (0.1379ms)
+✔ client rejects negative sample counts (0.2425ms)
+✔ client rejects unsafe launch (0.3238ms)
+✔ client rejects unchecked endpoint (0.2809ms)
+✔ client rejects missing launch samples (0.1233ms)
+✔ client rejects excessive launch gap (0.0891ms)
+✔ client rejects invalid duration (0.0916ms)
+✔ client rejects outside requested horizon (0.262ms)
+✔ a completed search with no qualifying window has valid diagnostics (0.1701ms)
+ℹ tests 30
+ℹ suites 0
+ℹ pass 30
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 758.4716
