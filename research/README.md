@@ -3,6 +3,8 @@
 > **Author:** Nadim Baboun, Al-Quds University
 > **Branch:** `research-branch` (never merged into `main`)
 > **Backend commit under test:** `a89f2e72` (unmodified — this study only _reads_ from the backend)
+>
+> **Corrections:** three results here were later corrected. See [CORRECTIONS.md](CORRECTIONS.md) before citing this study.
 
 This directory contains all code, data, and results for an independent study
 auditing the false-safe rate of OPAS's `/safe-windows` collision-screening
