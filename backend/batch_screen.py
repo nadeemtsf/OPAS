@@ -76,6 +76,10 @@ try:
     if os.environ.get('OPAS_DISABLE_RUST') == '1':
         raise ImportError('disabled by OPAS_DISABLE_RUST')
     import opas_core
+    # Without the built extension, the backend/opas_core source directory still
+    # imports as an empty namespace package.
+    if not hasattr(opas_core, 'Propagators'):
+        raise ImportError('opas_core is not built')
 except ImportError:
     opas_core = None
 HAS_RUST_CORE = opas_core is not None

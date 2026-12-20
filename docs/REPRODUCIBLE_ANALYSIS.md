@@ -64,8 +64,8 @@ not a portable scientific container or a validated physical model.
 The time-aware local quadratic minimum helper in validation/reference_minima.py
 uses actual sample times. Analytic linear-motion controls verify unequal-grid
 boundaries and finite-input handling. The historical irregular-grid bug is fixed
-in the helper and in `verify_iss_windows.py`. The later `reference_presets.py` on
-`fix/refine-close-approaches` still needs to pass its sample times. Its archived
+in the helper and its call sites in `verify_iss_windows.py`, `reference_presets.py`
+and `check_preset_resolution.py`. The archived
 full-catalogue results were rerun with the corrected routine by
 `validation/rerun_later_references.py`: no classification changed. Earlier
 uniform-grid historical records and their revision attribution remain unchanged.

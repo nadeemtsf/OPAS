@@ -7,10 +7,12 @@ SGP4 propagation fails, static objects, different catalogue orders, and the
 radial shell filter.
 """
 from datetime import datetime, timedelta, timezone
+import json
 import math
 import os
 from pathlib import Path
 import random
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -114,6 +116,16 @@ class PositionTests(unittest.TestCase):
         self.assertLess(np.abs(batched_positions - skyfield).max(), 1e-8)  # km
 
 
+class EngineSelectionTests(unittest.TestCase):
+    def test_unbuilt_source_directory_is_not_mistaken_for_the_rust_core(self):
+        # backend/opas_core (the crate source) is importable as a namespace package.
+        code = 'import sys, types; sys.modules["opas_core"] = types.ModuleType("opas_core"); ' \
+               'import batch_screen; print(batch_screen.HAS_RUST_CORE)'
+        result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                                cwd=Path(__file__).resolve().parents[1])
+        self.assertEqual(result.stdout.strip(), 'False', result.stderr)
+
+
 class DecisionParityTests(unittest.TestCase):
     def test_random_catalogues_match_the_reference(self):
         for seed in range(6):
@@ -162,6 +174,26 @@ class DecisionParityTests(unittest.TestCase):
 
 
 class BroadPassTests(unittest.TestCase):
+    def test_archived_waypoint_gaps_and_real_decay_are_handled(self):
+        fixtures = Path(__file__).parent/'fixtures'
+        gaps = json.loads((fixtures/'gap_cases.json').read_text())
+        decayed = json.loads((fixtures/'decayed_prediction.json').read_text())
+        for rust in ENGINES:
+            for entry in gaps['cases']:
+                alt, inc = (420, 51.6) if entry['preset'] == 'iss' else (550, 53)
+                launch = datetime.fromisoformat(gaps['t0']) + timedelta(seconds=entry['case']['launch_offset_s'])
+                item = (scanner.get_sat(entry['object']), entry['object'], entry['case']['radius_km'])
+                with self.subTest(norad=entry['object']['norad_id'], rust=rust):
+                    self.assertTrue(scanner.first_threat_batched(
+                        BatchScreen([item], use_rust=rust), generate_trajectory(28.573, -80.649, alt, inc),
+                        alt, scanner.ts.from_datetime(launch), strict=True))
+            screen = BatchScreen([(scanner.get_sat(decayed['object']), decayed['object'], 15)], use_rust=rust)
+            with self.subTest('decayed', rust=rust), \
+                    self.assertRaisesRegex(WindowVerificationError, '34861.*satellite has decayed'):
+                scanner.first_threat_batched(
+                    screen, generate_trajectory(28.573, -80.649, 400, 51.6), 400,
+                    scanner.ts.from_datetime(datetime.fromisoformat(decayed['launch_utc'])), strict=True)
+
     def test_vectorized_prefilter_never_misses_a_reference_obstruction(self):
         rng = np.random.default_rng(5)
         vehicle, t_samples = scanner._flight_samples(TRAJECTORY, 420, scanner.ts.from_datetime(LAUNCH))

@@ -104,10 +104,11 @@ The sections above record the 17 October review as it was completed.
 - **Limits of the rerun.** It ran on Windows with NumPy 2.4.4, Skyfield 1.54 and
   sgp4 2.25, and did not repeat the production searches. The smallest clearance
   margin was 0.58 m (Starlink).
-- **Source still to fix.** `reference_presets.py` and `check_preset_resolution.py`
-  exist only on `fix/refine-close-approaches` and still call `minimum_distances`
-  without times, which the new helper treats as equal spacing. Merging the
-  branches does not fix them; each call must pass `flight`.
+- **Source fixed on merge.** `reference_presets.py` and `check_preset_resolution.py`
+  now pass `flight` to the time-aware `minimum_distances`.
+- **Current scanner checked.** After merging, the shell-filtered `batch_screen.py`
+  scanner (NumPy engine) reproduced all 1,380 archived decisions with no
+  disagreement with the corrected reference (`results/main_integration/`).
 - **Report build checked.** The source compiles with pdfLaTeX (MiKTeX) to eleven
   pages with no undefined references or overfull boxes. No PDF is included.
 - **Checks rerun.** Both lightweight scripts pass. On the `775dc01` application

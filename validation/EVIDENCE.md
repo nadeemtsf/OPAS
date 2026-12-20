@@ -124,6 +124,28 @@ post-ascent model; it does not certify intervening launch times, ascent or
 physical launch safety. The report's literature claims have their own
 bibliographic citations and are not established by these result files.
 
+## Later profiling, optimization and full preset validation
+
+Use the [performance results](results/performance/README.md) for matched
+before/after timings, coverage counts and limitations, and the
+[performance guide](PERFORMANCE.md) for commands. The baseline is `85ff387`;
+optimized records identify measured production files by their SHA-256 hashes.
+
+| Report result | Exact evidence in `results/performance/` |
+| --- | --- |
+| Later preset/runtime table and full five-second coverage | `comparison.json`, `baseline_{iss,starlink,sso}.json`, `optimized_{iss,starlink,sso}.json`, `reference_{iss,starlink,sso}.json` |
+| Propagation/frame/broad-screen and worker measurements | `profile_summary.json`, `*_profile.profile.txt`, `*_profile.pstats`, `*_workers_{1,4}.json` |
+| Unfiltered full-catalogue controls and 0.2-second selected pairs | `control_{iss,starlink,sso}.json`, `resolution_{iss,starlink,sso}.json` |
+| Exact replay inputs and complete launch journals | `captures/`, `capture_integrity.json`; initial journal gaps under `initial_capture_journal_gaps/`; cloud-interrupted capture under `interrupted_capture_rerun/` |
+| Fresh archived pair replay and final software checks | `archived_pair_replay.json`, `focused_tests.json`, `native_mode.json`, `frontend_checks.json` and associated logs |
+| Preserved partial evidence of the fresh 40-minute Windows run | `live_run/`; missing completed JSON and exact catalogue explicitly recorded |
+| Synthetic custom-400-km capture/replay/reference control | `capture_control_request.json`, `capture_control/`, `capture_replay.json`, `capture_reference.json` |
+| Final source/environment/artifact checksums | `manifest.json` |
+
+The full-grid preset references establish sampled-model agreement, not a
+physical or continuous-time safety certificate. They do not independently
+verify the fresh Windows run's 849 clear samples. Its exact inputs were absent.
+
 ## Report review and later evidence
 
 | Report result | Exact evidence |
@@ -131,6 +153,7 @@ bibliographic citations and are not established by these result files.
 | Table 1 regraded at the original per-object radii | [recount_baseline.py](recount_baseline.py); prints the counts from pinned Git objects |
 | Table 6: later runtimes and 1,380 unchanged production checks | [comparison.json](https://github.com/nadeemtsf/OPAS/blob/55918a38c3e37a437be16fee69bec1cdfa5b7eff/validation/results/performance/comparison.json) and [manifest.json](https://github.com/nadeemtsf/OPAS/blob/55918a38c3e37a437be16fee69bec1cdfa5b7eff/validation/results/performance/manifest.json) on `fix/refine-close-approaches` |
 | Section 4.7: boundary-grid defect and time-aware replacement | [check_reference_boundary.py](check_reference_boundary.py), [reference_minima.py](reference_minima.py) |
+| Section 4.7: current application scanner reproduces all 1,380 decisions | [summary.json](results/main_integration/summary.json) and the per-preset searches in `results/main_integration/`, produced by `benchmark_scanner.py --mode search` |
 | Section 4.7: corrected references, controls and production agreement | [summary.json](results/boundary_rerun/summary.json), [comparison.json](results/boundary_rerun/comparison.json) and the per-preset files in `results/boundary_rerun/`, produced by [rerun_later_references.py](rerun_later_references.py). Production entries in `comparison.json` are the archived `55918a3` records |
 
 The catalogue-publication and resumable-job changes in `775dc01` have software

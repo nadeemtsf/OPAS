@@ -146,7 +146,8 @@ Four scanner stages are distinguished:
   \item \textbf{Later batched scanner:} matched production searches compare
   \texttt{85ff387} with source published in \texttt{55918a3}.
   Section~\ref{sec:later-results} separates the measured runtime and
-  classification agreement from the corrected newer reference.
+  classification agreement from the corrected newer reference, and reports
+  the application's current shell-filtered screen.
 \end{enumerate}
 
 The original Windows study used Python 3.13.14, NumPy 2.4.4, Skyfield 1.54
@@ -524,6 +525,16 @@ does not imply robustness to small model changes. The rerun used Windows,
 Python 3.13.14, NumPy 2.4.4, Skyfield 1.54 and \texttt{sgp4} 2.25; production
 searches were not repeated. The earlier uniform-grid ISS comparison in Table~\ref{tab:followup} does
 not have this inserted-boundary defect.
+
+The application now uses a further batched screen. A radial shell filter
+first excludes objects whose distance from Earth's centre never comes near the
+vehicle's during the search, and an optional Rust core performs the broad
+rejection step. Objects that remain are still decided by the same interval
+refinement. Run on the same frozen inputs with its NumPy engine, this version
+made the same decision at all 1,380 launch times, with no disagreement with the
+corrected reference and no returned window. The three searches took 97, 152 and
+151~s with four workers on a Windows host; these single runs are not comparable
+with Table~\ref{tab:performance}, which was measured on a different machine.
 
 The newer reference's 42 launch controls disable its flight prefilter but
 still use each preset's altitude-selected catalogue; they do not cover all

@@ -345,11 +345,14 @@ def _window_launch_obstructed(launch_dt):
     return first_threat_batched(screen, trajectory, alt, ts.from_datetime(launch_dt), strict=True)
 
 
+def _window_launch_measured(launch_dt):
+    started = time.perf_counter()
+    return _window_launch_obstructed(launch_dt), time.perf_counter()-started
 
 def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
                  start_dt, end_dt, proximity_km, launch_step_seconds=LAUNCH_STEP_SECONDS,
                  workers=None, verification_step_seconds=None, progress=None, diagnostics=None, age_epoch=None,
-                 checkpoints=None, save_checks=None):
+                 checkpoints=None, save_checks=None, record_check=None, on_prepared=None, frozen_radii=None):
     t_total = time.perf_counter()
     traj_lons = [wp["lon"] for wp in trajectory]
     lon_min, lon_max = min(traj_lons), max(traj_lons)
@@ -361,7 +364,7 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
     tle_count = 0
     geo_skipped = 0
     ages = []
-    for doc in candidates:
+    for doc_index, doc in enumerate(candidates):
         sat = get_sat(doc)
         if sat is not None:
             tle_count += 1
@@ -369,7 +372,8 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
                        else tle_epoch_age_days(doc["tle_line1"]))
             if tle_age is not None:
                 ages.append(tle_age)
-            radius = screening_radius_km(proximity_km, tle_age)
+            radius = (frozen_radii[doc_index] if frozen_radii is not None else
+                      screening_radius_km(proximity_km, tle_age))
             scan_items.append((sat, doc, radius))
         else:
             if doc.get("tle_line1") or doc.get("tle_line2"):
@@ -380,7 +384,7 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
                 if d_lon < lon_min - lon_pad or d_lon > lon_max + lon_pad:
                     geo_skipped += 1
                     continue
-            scan_items.append((None, doc, proximity_km))
+            scan_items.append((None, doc, frozen_radii[doc_index] if frozen_radii is not None else proximity_km))
     log.info("safe-windows | sat build: %.2fs — %d TLE, %d static, %d geo-skipped, %d scan items (cache: %d)",
              time.perf_counter() - t0, tle_count,
              len(scan_items) - tle_count, geo_skipped, len(scan_items), len(_sat_cache))
@@ -409,14 +413,33 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
         if diagnostics is not None:
             diagnostics.update(shell_stats)
     screen = BatchScreen(scan_items, active)
+    if on_prepared:
+        on_prepared(scan_items)
+
+    compute_seconds = 0.0
+    measured_launches = 0
+    def measured(state, elapsed):
+        nonlocal compute_seconds, measured_launches
+        compute_seconds += elapsed
+        measured_launches += 1
+        if diagnostics is not None:
+            diagnostics.update(detector_compute_seconds=round(compute_seconds, 3),
+                               detector_mean_seconds=round(compute_seconds/measured_launches, 3))
+        return state
 
     def is_obstructed(launch_dt):
-        return first_threat_batched(screen, trajectory, target_alt, ts.from_datetime(launch_dt), strict=True)
+        started = time.perf_counter()
+        state = first_threat_batched(screen, trajectory, target_alt, ts.from_datetime(launch_dt), strict=True)
+        return measured(state, time.perf_counter()-started)
+
+    def report_progress(event):
+        progress({**(diagnostics or {}), **event})
 
     workers = min(os.cpu_count() or 4, 4) if workers is None else workers
     options = dict(launch_step_seconds=launch_step_seconds,
                    verification_step_seconds=verification_step_seconds,
-                   progress=progress, diagnostics=diagnostics)
+                   progress=report_progress if progress else None,
+                   diagnostics=diagnostics, record_check=record_check)
     if diagnostics is not None:
         diagnostics['workers'] = workers
     if progress:
@@ -445,7 +468,8 @@ def scan_windows(candidates, trajectory, target_lat, target_lon, target_alt,
                                            max(1, (os.cpu_count() or 1) // workers))) as executor:
             windows = find_windows(is_obstructed, start_dt, end_dt, workers=1, **options,
                                    check_many=lambda points: cached_checks(points,
-                                       lambda batch: executor.map(_window_launch_obstructed, batch)))
+                                       lambda batch: (measured(state, elapsed) for state, elapsed in
+                                                      executor.map(_window_launch_measured, batch))))
     log.info("safe-windows | TOTAL: %.2fs — returning %d windows",
              time.perf_counter() - t_total, len(windows))
     return windows

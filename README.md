@@ -54,13 +54,13 @@ flowchart LR
 
 ## Research audit
 
-An independent study auditing the `/safe-windows` endpoint's collision-screening accuracy is available on the [`research-branch`](https://github.com/nadeemtsf/OPAS/tree/research-branch/research). The fixes applied in this branch were derived from that study's findings.
+An independent study auditing the `/safe-windows` endpoint's collision-screening accuracy is available on the [`research-branch`](https://github.com/nadeemtsf/OPAS/tree/research-branch/research). The study's files stay on that branch; the scanner fixes in `main` were derived from its findings.
 
-The frozen six-hour ISS replay found agreement at all 691 production launch checks and no observed false-safe samples among 565 clear samples. The instrumented search took 18.44 minutes on the measured host. See the [numerical verification report](validation/results/rerun_20261006T115728Z/report.md) for exact scope, runtime, environment and code checksums, and [validation instructions](validation/README.md) to reproduce it.
+On the frozen six-hour scenarios, the scanner agreed with a separate dense reference calculation at all 1,380 launch times it checked across ISS, Starlink and SSO orbits, with no observed false-safe samples among the 990 it classified clear. The reference covered every 5-second launch time in each horizon and found no clear 15-minute span. See the [audit report source](validation/opas_audit_report.tex), the [numerical verification report](validation/results/rerun_20261006T115728Z/report.md) for the first ISS run, and [validation instructions](validation/README.md) to reproduce the checks.
 
-For the exact files behind each table in the revised audit report, use the [report evidence index](validation/EVIDENCE.md). It maps historical research, the corrected duration recount, the full ISS search and later integration checks to their records and code versions.
+For the exact files behind each table in the revised audit report, use the [report evidence index](validation/EVIDENCE.md). It maps historical research, the corrected duration recount, the full ISS search, the later three-orbit references and their [review](validation/REPORT_REVIEW.md) to their records and code versions.
 
-The app now adds runtime diagnostics and 5-second checks of qualifying spans. These changes follow the measured research versions above; their focused checks do not constitute a new full six-hour benchmark. See [runtime checks and testing instructions](validation/RUNTIME_CHECKS.md).
+The app now captures exact request inputs and individual checks, batches SGP4 propagation and validates qualifying/near-qualifying spans every 5 seconds. See [runtime checks](validation/RUNTIME_CHECKS.md) and [performance validation](validation/PERFORMANCE.md) for downloads, offline replay, the checklist and the separate preset benchmarks.
 
 Windows describe checked launch times in the post-ascent model. The current search uses an altitude filter of ±100 km and starts checking the flight at approximately 600 seconds. Accuracy between launch samples, ascent coverage and real-world propagation uncertainty require separate validation.
 

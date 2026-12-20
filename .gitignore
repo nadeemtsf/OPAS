@@ -22,6 +22,7 @@ dist/
 *.so
 *.egg-info/
 backend/native/build/
+backend/run-evidence/
 
 # IDE and editor folders
 .claude/
