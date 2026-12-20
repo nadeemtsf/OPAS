@@ -17,7 +17,7 @@
 \title{Auditing the OPAS Orbital Proximity Alert System's Safe-Window Scanner}
 \author[1]{Nadim Baboun}
 \affil[1]{Al-Quds University}
-\date{6 October 2026}
+\date{20 December 2026}
 
 \begin{document}
 
@@ -34,14 +34,17 @@ radius; a geostationary control case had no obstructed reference samples.
 An initial four-fix scanner reduced this sampled false-safe rate to 9.6\%
 for its ISS window and 21.1\% for its Starlink window, with all ten
 investigated residual object--launch pairs traced to finite waypoint
-spacing. A follow-up scanner refines close approaches between waypoints,
+spacing. An initial follow-up scanner refines close approaches between waypoints,
 uses exact clock launch grids, and verifies candidate windows at 10-second
 spacing. Its six-hour ISS search agreed with the independent reference on
 all 691 checked launch times, including zero observed false-safe samples
 among 565 launches classified clear. Finer verification exposed 52 unsafe
 launch samples inside apparently clear minute-grid windows, leaving no
 qualifying window of at least 15 minutes. Archived ISS, Starlink and SSO
-pair replay also produced zero disagreements. These results support the
+pair replay also produced zero disagreements. Later batched searches retained
+all 1,380 recorded ISS, Starlink and SSO classifications at lower observed
+runtimes, and a corrected full-horizon reference agreed at every one of those
+launch times. These results support the
 sampling-gap diagnosis and demonstrate improved sampled clearance within
 OPAS's frozen post-ascent model. They do not certify continuous launch-time
 clearance or real-world launch safety. Anisotropic screening, calibrated
@@ -53,9 +56,9 @@ orbital uncertainty, ascent coverage and further runtime work remain open.
 The Orbital Proximity Alert System (OPAS) is a lightweight web tool for
 screening planned satellite and rocket trajectories for proximity to
 tracked objects\footnote{Source repository:
-\url{https://github.com/nadeemtsf/OPAS}. The follow-up commits documented
-here were local at the time of this report; their measurements should not
-be attributed to the repository's default branch.}. Given a launch site,
+\url{https://github.com/nadeemtsf/OPAS}. The follow-up measurements belong to the
+\texttt{fix/refine-close-approaches} branch, not the repository's default
+branch.}. Given a launch site,
 target altitude and inclination, its \texttt{/safe-windows} endpoint
 returns candidate launch-time intervals that its model classifies as
 clear. OPAS ingests TLE sets from Space-Track, propagates object positions
@@ -84,8 +87,8 @@ Handley report an often-quoted heuristic of approximately 1~km error at
 epoch, growing by 1--3~km per day; this is context for numerical precision,
 not a calibrated uncertainty law for every object~\cite{jaxsgp4}. Rich's
 LEO study, which included the Hubble Space Telescope, reported
-SGP4-propagated position error within 1~km over seven days in the cases
-examined~\cite{afit_sgp4}. These observations should not be converted into
+SGP4-propagated positions within 1~km of the study's expected positions
+over seven days in the cases examined~\cite{afit_sgp4}. These observations should not be converted into
 a universal TLE-age penalty. A screening margin needs evidence appropriate
 to the objects, tracking quality and mission being protected.
 
@@ -125,7 +128,7 @@ are evaluated relative to $T_0$, independent of when a script is run.
 The snapshot identifier and result paths are recorded in
 Appendix~\ref{sec:records}.
 
-Three scanner stages are distinguished:
+Four scanner stages are distinguished:
 \begin{enumerate}
   \item \textbf{Original scanner:} unmodified OPAS commit
   \texttt{a89f2e72}, used for the baseline audit and Table~\ref{tab:baseline}.
@@ -136,9 +139,14 @@ Three scanner stages are distinguished:
   appear in Table~\ref{tab:fixed}.
   \item \textbf{Follow-up scanner:}
   \texttt{fix/refine-close-approaches}, based on \texttt{50fb28f}.
-  The full numerical search measured local commit \texttt{19548cd}.
-  Subsequent integration fixes are in local commit \texttt{9637985};
-  their separate verification is described below~\cite{opas_validation}.
+  The full numerical search measured local commit \texttt{19548cd},
+  published as \texttt{6dc2146}. Subsequent integration fixes were measured
+  as \texttt{9637985}, published as \texttt{fbb9993}. Recorded source hashes
+  match these published versions~\cite{opas_validation}.
+  \item \textbf{Later batched scanner:} matched production searches compare
+  \texttt{85ff387} with source published in \texttt{55918a3}.
+  Section~\ref{sec:later-results} separates the measured runtime and
+  classification agreement from the corrected newer reference.
 \end{enumerate}
 
 The original Windows study used Python 3.13.14, NumPy 2.4.4, Skyfield 1.54
@@ -167,15 +175,17 @@ generator. It resolves the modeled flight at approximately one-second
 spacing and refines minima by parabolic interpolation of squared distance
 around the nearest sample. This refinement is exact for locally
 straight-line relative motion and an approximation for curved motion.
-It supplies a validated numerical reference rather than physical ground
-truth.
+It supplies a numerical comparison with the resolution checks below;
+physical trajectory error is not measured.
 
-Two planted-object tests recovered known minima to within 0.02~km after
-refinement. A one-second versus two-second comparison over 38,000
-object--launch pairs found a median distance disagreement of 0.5~m and
-zero classification flips at 5, 10, 25 or 50~km radii. These checks support
-the reference resolution in the tested cases; they are not an exhaustive
-error bound for every pair or launch time.
+Historical validation notes report two planted-object tests recovering
+known minima to within 0.02~km after refinement. They also report zero
+classification flips at 5, 10, 25 or 50~km radii across 38,000
+object--launch pairs compared at one- and two-second spacing. The median
+distance disagreement of 0.5~m applies only to the 195 pairs within
+100~km at either resolution. These figures are recorded in
+\path{research/FINDINGS.md}; the individual validation distances were not
+retained. They support the tested cases, not an exhaustive error bound.
 
 Archived launch offsets derive from numerical flight spacing and differ
 slightly from clock minutes. Historical cases retain their recorded offsets;
@@ -256,7 +266,7 @@ the horizon and production scope, including clear controls within radius
 plus 20~km. A direct approximately 0.2-second control checked six
 threshold-nearest ISS pairs; neither is a complete finer-grid catalogue run.
 
-Final integration fixes report unavailable orbital data explicitly and
+The earlier integration fixes report unavailable orbital data explicitly and
 preserve selected UTC timestamps. Tests and pair replay were rerun, but
 the full search was not repeated or retimed. Interval mathematics, vehicle
 generation and window discovery remain byte-identical. All 11,997 ISS
@@ -439,7 +449,7 @@ scanner-only comparison. Follow-up agreement compares identical timestamps.
 
 \subsection{Supplementary replay, integration and runtime}
 
-On the final integration version, archived pair replay detected all 451
+On the earlier integration version, archived pair replay detected all 451
 selected unsafe pairs and retained all 3,089 nearby clear controls, with
 zero disagreements across ISS, Starlink and SSO. Six additional nearby
 pairs had archived closest approaches before the production flight scope
@@ -449,9 +459,10 @@ Starlink or SSO window-finder rerun. The six selected approximately
 production pair disagreements; this does not establish that the entire
 catalogue was checked at that resolution.
 
-Integration checks passed: 38 backend tests in 6.789~s, nine frontend
-timestamp tests across UTC, Jerusalem and New York, and frontend build
-and lint. These are software checks, not physical safety validation.
+Earlier integration records show 38 passing backend tests (6.789~s for
+the wrapper command; 5.933~s reported by the test runner), nine frontend
+timestamp tests across UTC, Jerusalem and New York, and successful frontend
+build and lint. These are software checks, not physical safety validation.
 
 The six-hour ISS search took 1,106.109~s (18.44 minutes), versus
 948.989~s (15.82 minutes) for the reference. Production, using four
@@ -460,6 +471,77 @@ replay under an eight-core CPU quota; BLAS/OpenMP used one thread.
 Timings include instrumented classification phases but exclude input
 setup, startup and final serialization. They describe shared load, not
 isolated latency or a controlled original-scanner speed comparison.
+
+\subsection{Later production comparison and corrected reference}
+\label{sec:later-results}
+
+Later six-hour searches compare the pre-optimization branch with batched
+SGP4, shared Skyfield transforms and reused mission geometry. All 1,380
+recorded production classifications are identical before and after:
+990 clear and 390 obstructed. Each search returned no qualifying window.
+Table~\ref{tab:performance} reports this production-to-production comparison;
+it does not depend on the newer reference's classification accuracy.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+Preset & Before (s) & After (s) & Unchanged checks \\
+\midrule
+ISS (420 km) & 1292.461 & 707.157 & 691/691 \\
+Starlink (550 km) & 708.826 & 436.498 & 418/418 \\
+SSO (705 km) & 163.709 & 99.228 & 271/271 \\
+\bottomrule
+\end{tabular}
+\caption{Later production measurements: observed runtime and unchanged checks.}
+\label{tab:performance}
+\end{table}
+
+The archived newer reference records zero disagreements at the production
+launch times and covers all 4,321 five-second launch times per preset.
+However, its first flight interval is irregular: the exact production
+start is inserted before the uniform approximately one-second grid.
+Its parabolic minimum routine assumes equal spacing. For a straight-line
+control with a true 10.01~km minimum and a 10~km radius, the ISS, Starlink
+and SSO boundary grids give spurious refined minima of approximately
+9.894, 9.572 and 9.919~km. The saved per-launch records omit closest-flight
+times and cannot establish by themselves whether this affected the archived
+cases. A replacement routine that fits the quadratic to the actual sample
+times, \path{validation/reference_minima.py}, returns 10.01~km on all three
+boundary grids.
+
+All three references were therefore rerun with the replacement, grading every
+pair with both routines on the same propagated positions. The refined distance
+differed for 514 of 2,915,063 densely checked object--launch pairs, but no pair
+or launch classification changed. All 12,963 launch classifications also match
+the archived reference. The corrected reference agrees with all 1,380 archived
+production classifications, including the 990 classified clear, and contains no
+clear span of 15 minutes: the longest are 250, 85 and 70~s for ISS, Starlink
+and SSO. The boundary defect therefore did not affect the archived
+classifications. The smallest clearance margin was 0.58~m, so this agreement
+does not imply robustness to small model changes. The rerun used Windows,
+Python 3.13.14, NumPy 2.4.4, Skyfield 1.54 and \texttt{sgp4} 2.25; production
+searches were not repeated. The earlier uniform-grid ISS comparison in Table~\ref{tab:followup} does
+not have this inserted-boundary defect.
+
+The newer reference's 42 launch controls disable its flight prefilter but
+still use each preset's altitude-selected catalogue; they do not cover all
+32,517 objects. Its 18 selected approximately 0.2-second pair controls also
+insert the boundary. Both sets were repeated with the replacement routine,
+with zero classification changes or production disagreements. Saved software
+checks record 77 passing backend and 25 frontend tests, build and lint.
+Exact-input capture journals contain all 1,380 production checks. These
+software and integrity checks do not establish numerical reference accuracy.
+
+The main workloads ran sequentially with four workers and one BLAS/OpenMP
+thread under the same eight-core quota; small software controls overlapped
+parts of the initial series, and capture reruns followed a workspace
+reconnect. Times include scanner/worker preparation and capture, excluding
+snapshot reading and trajectory generation. They are single observed runs,
+separate from the earlier shared-load timings and the fresh Windows run,
+whose exact inputs were unavailable. The observed runtime ratios of
+1.62--1.83 do not establish repeatable or general latency improvements.
 
 \section{Discussion}
 \label{sec:discussion}
@@ -525,8 +607,10 @@ fix, not validation of that endpoint's risk model.
 \textbf{Vehicle model and ascent.} The vehicle follows OPAS's simplified
 orbit construction, which includes a schematic initial altitude ramp.
 Safe-window flight checking starts after approximately 600~s, so ascent
-safety is not established. The production and dense-reference starts
-are slightly different because each rounds to its own flight grid.
+safety is not established. Earlier production and dense-reference starts
+differ slightly because of flight-grid rounding; the later preset reference includes the exact
+production start. The finer reference regenerates the nominal vehicle,
+whereas production interpolates stored waypoints.
 Neither represents a vehicle-specific guided launch trajectory.
 
 \textbf{Catalogue filtering and physical uncertainty.} The existing
@@ -543,9 +627,12 @@ acceleration allowance in Equation~\ref{eq:allowance}. Its tests and
 resolution controls support the investigated cases, not a universal
 mathematical guarantee for arbitrary trajectories or invalid orbital data.
 
-\textbf{Validation coverage.} All measurements use one snapshot, with
-different coverage across stages. Full follow-up window searches are not
-reported for Starlink, SSO, polar or GEO, and the ISS search yielded no
+\textbf{Validation coverage.} All measurements use one snapshot.
+The earlier full numerical comparison covers ISS; archived pair replay
+adds selected Starlink and SSO cases. Later full-horizon references cover
+ISS, Starlink and SSO, with the boundary-grid defect corrected
+(Section~\ref{sec:later-results}). Polar and GEO follow-up searches remain
+unreported. None of the three later production searches returned a
 qualifying positive window.
 
 \textbf{Historical conventions.} Archived offsets drift slightly from
@@ -555,13 +642,14 @@ Comparison with exact-clock results requires matching timestamps.
 
 \textbf{Search and versions.} The follow-up removes the historical
 first-five-candidate restriction and splits unsafe runs, but coarse
-discovery is not a continuous-time completeness proof. Final integration
-checks remain separate from the earlier full numerical search.
+discovery is not a continuous-time completeness proof. Earlier integration
+checks remain separate from the earlier full search;
+the later matched stage records its own source hashes and reference coverage.
 
 \textbf{Threshold and runtime.} The radius and age penalty remain
-engineering assumptions. The performance measurements reflect overlapping
-instrumented calculations on one environment; no isolated latency,
-controlled speedup or post-integration full-search timing is established.
+engineering assumptions. Earlier timings reflect overlapping instrumented
+calculations. The later matched stage measures speedup on one environment, with main workloads
+sequential; single-run timings do not establish Windows or general latency.
 
 \section{Conclusion and Future Work}
 \label{sec:conclusion}
@@ -581,18 +669,21 @@ qualifying at 15 minutes. This supports improved sampled screening,
 not continuous or physical safety.
 
 Remaining work includes bounding intervening launch times and refinement
-error, modeling vehicle-specific ascent, calibrating uncertainty and
-evaluating anisotropic screening. Broader snapshots, presets and positive
-returned-window cases are needed. Runtime improvements require controlled
-benchmarks while preserving the verification criterion.
+error, modeling vehicle-specific ascent, calibrating uncertainty and evaluating
+anisotropic screening. Broader snapshots, presets and positive
+returned-window cases are needed. Later matched benchmarks reduce runtime
+while preserving checked classifications; broader runtime measurements
+remain needed.
 
 \appendix
 \section{Evidence and Reproducibility Records}
 \label{sec:records}
 
-The report evidence index, \path{validation/EVIDENCE.md}, maps each table
-and supplementary check to exact files, code versions and the snapshot
-checksum. It covers the baseline comparisons, corrected four-fix results,
+The \href{https://github.com/nadeemtsf/OPAS/blob/55918a38c3e37a437be16fee69bec1cdfa5b7eff/validation/EVIDENCE.md}{pinned report evidence index},
+\path{validation/EVIDENCE.md}, maps the tables and supplementary checks to
+exact files, code versions and the snapshot checksum. This revision adds
+the qualifications in Section~\ref{sec:later-results}; the pinned earlier
+narrative predates that review. It covers the baseline comparisons, corrected four-fix results,
 waypoint-gap evidence, duration recount and follow-up checks. The historical
 inventory is in \path{research/results/README.md} on the research branch
 at \texttt{8fef312}.
@@ -603,7 +694,17 @@ last minus first launch offset without rerunning propagation.
 
 The index distinguishes the full numerical search from later integration
 checks and links their manifests. Reproduction commands are in
-\path{validation/README.md}.
+\href{https://github.com/nadeemtsf/OPAS/blob/55918a38c3e37a437be16fee69bec1cdfa5b7eff/validation/README.md}{the pinned validation guide}.
+The \href{https://github.com/nadeemtsf/OPAS/blob/55918a38c3e37a437be16fee69bec1cdfa5b7eff/validation/results/performance/manifest.json}{later manifest}
+records the source and result checksums for Table~\ref{tab:performance}.
+
+A regrade of the archived distance matrices at their stored original
+per-object radii reproduces Table~\ref{tab:baseline}. The pinned historical
+\path{research/compare.py} instead hard-codes 10~km and must not be used
+unchanged to reproduce that table. The companion
+\path{validation/recount_baseline.py} performs the correct regrade directly
+from the pinned Git objects, without propagation. The review record is
+\path{validation/REPORT_REVIEW.md}; the historical results are preserved.
 
 \begin{thebibliography}{9}
 
@@ -634,11 +735,13 @@ NASA/SP-20230002470, Rev.~1, February 2023.
 
 \bibitem{opas_validation}
 OPAS project,
-``Focused scanner verification and final integration records,''
-6 October 2026. Local measured commit \texttt{19548cd} and final integration
-commit \texttt{9637985}; evidence index and reproduction guide identified
-in Appendix~\ref{sec:records}. These records had not been pushed or published
-at the time of this report.
+``Scanner verification, integration and later performance records,''
+6--7 October 2026. The measured local commits \texttt{19548cd} and
+\texttt{9637985} correspond to published \texttt{6dc2146} and
+\texttt{fbb9993}; later results are pinned at \texttt{55918a3}.
+\href{https://github.com/nadeemtsf/OPAS/blob/55918a38c3e37a437be16fee69bec1cdfa5b7eff/validation/PUBLISHED_HISTORY.md}{Published commit mapping}.
+The evidence index and reproduction guide are in Appendix~\ref{sec:records}.
+These are branch-specific records, not measurements of the default branch.
 
 \end{thebibliography}
 

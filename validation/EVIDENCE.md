@@ -1,7 +1,14 @@
 # Report evidence index
 
+**Review update, 17 October 2026, extended 20 December 2026:** read [the report review](REPORT_REVIEW.md)
+before reusing the claims below or later performance records. The revised
+report corrects the 0.5 m statistic's denominator, supplies
+`recount_baseline.py` for the original-radius baseline, and reruns the later
+full-grid reference because its inserted boundary violated the minimum
+routine's equal-spacing assumption. No classification changed. Historical result files remain unchanged.
+
 Use this index to locate the records behind the revised **OPAS safe-window
-scanner audit**, dated 6 October 2026. Report descriptions and table numbers
+scanner audit**, revised 20 December 2026. Report descriptions and table numbers
 map to the exact files below; long filenames do not need to be repeated in the
 paper. See [the validation guide](README.md) for reproduction commands and
 [the handoff](HANDOFF.md) for the final implementation checks.
@@ -116,3 +123,21 @@ window search. All numerical agreement concerns sampled launches in the frozen
 post-ascent model; it does not certify intervening launch times, ascent or
 physical launch safety. The report's literature claims have their own
 bibliographic citations and are not established by these result files.
+
+## Report review and later evidence
+
+| Report result | Exact evidence |
+| --- | --- |
+| Table 1 regraded at the original per-object radii | [recount_baseline.py](recount_baseline.py); prints the counts from pinned Git objects |
+| Table 6: later runtimes and 1,380 unchanged production checks | [comparison.json](https://github.com/nadeemtsf/OPAS/blob/55918a38c3e37a437be16fee69bec1cdfa5b7eff/validation/results/performance/comparison.json) and [manifest.json](https://github.com/nadeemtsf/OPAS/blob/55918a38c3e37a437be16fee69bec1cdfa5b7eff/validation/results/performance/manifest.json) on `fix/refine-close-approaches` |
+| Section 4.7: boundary-grid defect and time-aware replacement | [check_reference_boundary.py](check_reference_boundary.py), [reference_minima.py](reference_minima.py) |
+| Section 4.7: corrected references, controls and production agreement | [summary.json](results/boundary_rerun/summary.json), [comparison.json](results/boundary_rerun/comparison.json) and the per-preset files in `results/boundary_rerun/`, produced by [rerun_later_references.py](rerun_later_references.py). Production entries in `comparison.json` are the archived `55918a3` records |
+
+The catalogue-publication and resumable-job changes in `775dc01` have software
+checks only, recorded on 22 October 2026: 78 backend tests in
+[persistence_tests.json](results/persistence_tests.json) and
+[persistence_tests.log](results/persistence_tests.log), 30 frontend tests in
+[persistent_frontend_tests.log](results/persistent_frontend_tests.log), and the
+[build](results/persistent_frontend_build.log) and
+[lint](results/persistent_frontend_lint.log) logs. They are not report results
+and add no numerical accuracy evidence.

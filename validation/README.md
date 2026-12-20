@@ -22,6 +22,22 @@ complete JSON result and test log, use `validation/run_focused_tests.py --output
 PATH.json` with the same thread settings. Frontend checks run with `npm test`,
 `npm run build` and `npm run lint` from `frontend/`.
 
+Two lightweight checks support [the report review](REPORT_REVIEW.md). Both read
+pinned Git objects, so fetch `research-branch` and `fix/refine-close-approaches`
+first. They print JSON and write nothing:
+
+```bash
+python -B validation/recount_baseline.py
+python -B validation/check_reference_boundary.py
+```
+
+To repeat the corrected later references and controls (about two hours on the
+measured Windows host), give a new result directory:
+
+```bash
+python -B validation/rerun_later_references.py --output NEW_RESULT_DIR
+```
+
 The frozen data and original independent research references are in the
 `research-branch`. Create a separate checkout of that branch and pass its
 `research` directory to the validation scripts. Install the backend dependencies
