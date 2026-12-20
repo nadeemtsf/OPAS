@@ -1,21 +1,25 @@
 import type { Threat } from "../types";
+import { formatUtc } from "../utils/launchTime";
 
 interface Props {
   threats: Threat[];
+  /** Threats whose closest approach is happening at the current playback time. */
+  activeThreatIds?: Set<number>;
   selectedThreat: number | null;
   onSelectThreat: (noradId: number | null) => void;
   onFocusThreat: (t: Threat) => void;
   onGenerateReport: () => void;
 }
 
-export function RightSidebar({ threats, selectedThreat, onSelectThreat, onFocusThreat, onGenerateReport }: Props) {
+export function RightSidebar({ threats, activeThreatIds, selectedThreat, onSelectThreat, onFocusThreat, onGenerateReport }: Props) {
   return (
-    <div className="w-80 shrink-0 border-l border-gray-800 bg-gray-900/90 backdrop-blur-sm z-10 flex flex-col overflow-hidden">
+    <aside className="w-full md:w-80 shrink-0 border-t md:border-t-0 md:border-l border-gray-800 bg-gray-900/90 backdrop-blur-sm z-10 flex flex-col md:overflow-hidden">
       <div className="px-5 py-4 border-b border-gray-800 flex items-center justify-between">
         <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
           Collision Risks ({threats.length})
         </h2>
         <button
+          type="button"
           onClick={onGenerateReport}
           className="text-[10px] text-blue-400 hover:text-blue-300 font-medium transition cursor-pointer"
         >
@@ -27,9 +31,17 @@ export function RightSidebar({ threats, selectedThreat, onSelectThreat, onFocusT
           <li
             key={t.norad_id}
             onClick={() => onSelectThreat(selectedThreat === t.norad_id ? null : t.norad_id)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelectThreat(selectedThreat === t.norad_id ? null : t.norad_id);
+              }
+            }}
+            tabIndex={0}
+            aria-expanded={selectedThreat === t.norad_id}
             className={`px-5 py-3 border-b border-gray-800/40 cursor-pointer transition ${
               selectedThreat === t.norad_id ? "bg-gray-800/70" : "hover:bg-gray-800/50"
-            }`}
+            } ${activeThreatIds?.has(t.norad_id) ? "shadow-[inset_3px_0_0_#f87171] bg-red-950/30" : ""}`}
           >
             <p className="text-xs font-medium text-white">{t.name}</p>
             <div className="flex items-center justify-between mt-1">
@@ -58,7 +70,7 @@ export function RightSidebar({ threats, selectedThreat, onSelectThreat, onFocusT
                   <div>
                     <span className="text-[10px] text-gray-500">Closest Approach Time</span>
                     <p className="text-[11px] text-white">
-                      {new Date(t.closest_approach_time).toLocaleString()}
+                      {formatUtc(t.closest_approach_time)}
                     </p>
                   </div>
                 )}
@@ -91,6 +103,7 @@ export function RightSidebar({ threats, selectedThreat, onSelectThreat, onFocusT
                   )}
                 </div>
                 <button
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); onFocusThreat(t); }}
                   className="w-full mt-1 rounded bg-gray-700 hover:bg-gray-600 py-1.5 text-[10px] font-medium transition cursor-pointer"
                 >
@@ -101,6 +114,6 @@ export function RightSidebar({ threats, selectedThreat, onSelectThreat, onFocusT
           </li>
         ))}
       </ul>
-    </div>
+    </aside>
   );
 }

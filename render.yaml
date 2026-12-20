@@ -4,11 +4,16 @@ services:
     name: opas-backend
     env: python
     rootDir: backend
-    buildCommand: pip install -r requirements.txt && cd native && python setup.py build_ext --inplace && cp opas_math*.so .. || echo "Native math build skipped — using Python fallback"
+    # The Rust screening core is optional: if the build image has no Rust
+    # toolchain the backend uses the (slower) NumPy path with identical results.
+    buildCommand: pip install -r requirements.txt && (pip install ./opas_core || echo "Rust core not built - using NumPy path")
     startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
       - key: ALLOWED_ORIGINS
         value: https://opas.onrender.com
+      - key: MONGO_URI
+        sync: false
 
   # Frontend Static Site
   - type: static

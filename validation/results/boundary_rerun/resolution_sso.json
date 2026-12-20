@@ -1,0 +1,79 @@
+{
+  "status": "complete",
+  "preset": "sso",
+  "scope": "Selected near-threshold pairs only; not a full-catalogue 0.2s reference.",
+  "flight_step_seconds": 0.2000032201450708,
+  "cases": [
+    {
+      "offset_s": 2400.0,
+      "norad_id": 35806,
+      "radius_km": 11.050853764762731,
+      "reference_distance_km": 11.053313293039468,
+      "fine_distance_km": 11.054165737620266,
+      "distance_change_m": 0.8524445807989167,
+      "reference_obstructed": false,
+      "fine_obstructed": false,
+      "production_pair_obstructed": false
+    },
+    {
+      "offset_s": 4270.0,
+      "norad_id": 34376,
+      "radius_km": 10.351520229762732,
+      "reference_distance_km": 10.354872100604362,
+      "fine_distance_km": 10.354512509037866,
+      "distance_change_m": -0.35959156649667534,
+      "reference_obstructed": false,
+      "fine_obstructed": false,
+      "production_pair_obstructed": false
+    },
+    {
+      "offset_s": 13895.0,
+      "norad_id": 61404,
+      "radius_km": 10.398108809762732,
+      "reference_distance_km": 10.40303043462597,
+      "fine_distance_km": 10.402868940790952,
+      "distance_change_m": -0.16149383501762316,
+      "reference_obstructed": false,
+      "fine_obstructed": false,
+      "production_pair_obstructed": false
+    },
+    {
+      "offset_s": 20625.0,
+      "norad_id": 1433,
+      "radius_km": 10.225428569762732,
+      "reference_distance_km": 10.22155510476571,
+      "fine_distance_km": 10.220584135971304,
+      "distance_change_m": -0.9709687944052803,
+      "reference_obstructed": true,
+      "fine_obstructed": true,
+      "production_pair_obstructed": true
+    },
+    {
+      "offset_s": 13665.0,
+      "norad_id": 60623,
+      "radius_km": 10.22270496976273,
+      "reference_distance_km": 10.217455816456448,
+      "fine_distance_km": 10.214909836074055,
+      "distance_change_m": -2.545980382393509,
+      "reference_obstructed": true,
+      "fine_obstructed": true,
+      "production_pair_obstructed": true
+    },
+    {
+      "offset_s": 1300.0,
+      "norad_id": 34035,
+      "radius_km": 10.42328307476273,
+      "reference_distance_km": 10.408800245434861,
+      "fine_distance_km": 10.407243495800255,
+      "distance_change_m": -1.5567496346058363,
+      "reference_obstructed": true,
+      "fine_obstructed": true,
+      "production_pair_obstructed": true
+    }
+  ],
+  "classification_changes": 0,
+  "production_pair_disagreements": 0,
+  "elapsed_seconds": 8.082510299995192,
+  "source_sha256": "f88bfb2b4f23a955dc30bf11939d12a0ec157752004b4e2ad92f175eb5229dd0",
+  "snapshot_sha256": "c13469e0cee49549504c9de7e45388c926e32ebe5c3b3ec6ccb81855838b1fa8"
+}

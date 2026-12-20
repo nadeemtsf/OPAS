@@ -1,0 +1,57 @@
+{
+  "status": "complete",
+  "scope": "Current main scanner (batch_screen.py, NumPy engine, shell filter) on the frozen research catalogue; six-hour searches, four workers.",
+  "compared_with": {
+    "production": "55918a3 validation/results/performance/optimized_{preset}.json",
+    "reference": "validation/results/boundary_rerun/reference_{preset}.json"
+  },
+  "environment": {
+    "platform": "Windows 11",
+    "python": "3.13.14",
+    "numpy": "2.4.4",
+    "skyfield": "1.54",
+    "sgp4": "2.25"
+  },
+  "presets": {
+    "iss": {
+      "checks": 691,
+      "archived_checks": 691,
+      "same_launch_times": true,
+      "changed": [],
+      "reference_disagreements": [],
+      "clear": 565,
+      "obstructed": 126,
+      "windows": [],
+      "seconds": 97.4,
+      "engine": "numpy",
+      "shell_kept": 669
+    },
+    "starlink": {
+      "checks": 418,
+      "archived_checks": 418,
+      "same_launch_times": true,
+      "changed": [],
+      "reference_disagreements": [],
+      "clear": 281,
+      "obstructed": 137,
+      "windows": [],
+      "seconds": 151.8,
+      "engine": "numpy",
+      "shell_kept": 1326
+    },
+    "sso": {
+      "checks": 271,
+      "archived_checks": 271,
+      "same_launch_times": true,
+      "changed": [],
+      "reference_disagreements": [],
+      "clear": 144,
+      "obstructed": 127,
+      "windows": [],
+      "seconds": 150.2,
+      "engine": "numpy",
+      "shell_kept": 2149
+    }
+  },
+  "successful": true
+}

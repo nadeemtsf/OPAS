@@ -1,21 +1,32 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+OPAS is a personal project with a single active line of development. Only the
+latest commit on `main` receives fixes.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Please **do not** open a public issue for security problems.
 
-Use this section to tell people how to report a vulnerability.
+Report them privately through GitHub's
+[private vulnerability reporting](https://github.com/nadeemtsf/OPAS/security/advisories/new)
+form. Include:
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+- a description of the issue and its impact
+- steps to reproduce (requests, payloads, or a minimal script)
+- any suggested fix, if you have one
+
+You can expect an acknowledgement within a week. If the report is confirmed,
+a fix will be pushed to `main` and you will be credited in the commit message
+unless you prefer otherwise.
+
+## Handling secrets
+
+- Never commit `.env` files, Space-Track credentials, or `MONGO_URI` values.
+  Use `backend/.env.example` as a template.
+- In CI and on Render, provide secrets through the platform's encrypted
+  environment variables / GitHub Actions secrets.
+- Space-Track data is subject to the
+  [Space-Track User Agreement](https://www.space-track.org/documentation#/user_agree);
+  keep polling to the documented rate limits.

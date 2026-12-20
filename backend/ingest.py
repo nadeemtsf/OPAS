@@ -24,7 +24,7 @@ QUERY_URL = (
 
 def authenticate():
     session = requests.Session()
-    resp = session.post(LOGIN_URL, data={
+    resp = session.post(LOGIN_URL, timeout=30, data={
         "identity": SPACE_TRACK_USER,
         "password": SPACE_TRACK_PASS,
     })
@@ -33,7 +33,7 @@ def authenticate():
 
 
 def fetch_tle_data(session):
-    resp = session.get(QUERY_URL)
+    resp = session.get(QUERY_URL, timeout=120)
     resp.raise_for_status()
     return resp.json()
 
@@ -44,12 +44,11 @@ def compute_positions(satellites):
     documents = []
 
     for sat in satellites:
-        name = sat["OBJECT_NAME"]
-        norad_id = int(sat["NORAD_CAT_ID"])
-        line1 = sat["TLE_LINE1"]
-        line2 = sat["TLE_LINE2"]
-
         try:
+            name = sat["OBJECT_NAME"]
+            norad_id = int(sat["NORAD_CAT_ID"])
+            line1 = sat["TLE_LINE1"]
+            line2 = sat["TLE_LINE2"]
             satellite = EarthSatellite(line1, line2, name, ts)
             subpoint = satellite.at(t).subpoint()
 
@@ -76,21 +75,21 @@ def compute_positions(satellites):
                 },
             })
         except Exception as e:
-            print(f"  SKIP {name} (NORAD {norad_id}): {e}")
+            print(f"  SKIP record: {type(e).__name__}")
 
     return documents
 
 
-def load_to_mongodb(documents):
-    client = MongoClient(MONGO_URI)
-    db = client["opas_db"]
-    collection = db["debris"]
-
-    collection.delete_many({})
-    result = collection.insert_many(documents)
-    collection.create_index([("location", "2dsphere")])
-
-    return len(result.inserted_ids)
+def load_to_mongodb(documents, received=None):
+    from catalogues import Catalogues
+    with MongoClient(MONGO_URI, serverSelectionTimeoutMS=10000) as client:
+        catalogues = Catalogues(client['opas_db'])
+        previous = catalogues.current()
+        received = len(documents) if received is None else received
+        version = catalogues.stage(documents, received, received-len(documents), QUERY_URL)
+        catalogues.activate(version, previous)
+        print(f'Published catalogue version {version}')
+    return len(documents)
 
 
 def main():
@@ -98,7 +97,7 @@ def main():
     session = authenticate()
     print("  Done.")
 
-    print("[2/5] Fetching TLE data (full catalog)...")
+    print("[2/5] Fetching the bounded Space-Track catalogue...")
     satellites = fetch_tle_data(session)
     print(f"  Received {len(satellites)} records.")
 
@@ -106,8 +105,8 @@ def main():
     documents = compute_positions(satellites)
     print(f"  Computed {len(documents)} positions.")
 
-    print("[4/5] Loading to MongoDB (opas_db.debris)...")
-    count = load_to_mongodb(documents)
+    print("[4/5] Validating and publishing a versioned catalogue...")
+    count = load_to_mongodb(documents, len(satellites))
     print(f"  Inserted {count} documents.")
 
     print("[5/5] 2dsphere index created on 'location'.")
